@@ -18,6 +18,9 @@
 //     data.lists.top              ids of the 100 most populous Significant Urban Areas (SUA)
 //     data.lists.mixed            ids of every SUA of 50,000 people or more, then the most
 //                                 populous councils outside them, to 100 in all
+//     data.lists.all              ids of every SUA, then the most populous councils with most of
+//                                 their people outside every SUA, to 200 in all (Saskia's rule
+//                                 as she put it; the SUAs alone are 102, so 100 leaves no room)
 //     data.regions[id] = { name, kind: 'capital'|'sua'|'lga', st, pop, type, city?, v? }
 //       pop   ABS estimated resident population, latest year (SUA = sum of its SA2s)
 //       type  'smooth' | 'workforce' | null, from the 36 Runway v Demand markets
@@ -80,7 +83,7 @@ const HIST_DIR = arg('dir') || join(homedir(), 'Downloads', 'corelogic-history')
 const ROW_ID = 'cl_region_history';
 const MIN_SALES = 20;          // a region's 12-month figure needs at least this many sales behind it
 const MIN_COVER = 0.5;         // ... and, for "councils it covers", councils holding half its people
-const LIST_SIZE = 100, MIXED_SUA_MIN = 50000, INSIDE = 0.5;
+const LIST_SIZE = 100, ALL_SIZE = 200, MIXED_SUA_MIN = 50000, INSIDE = 0.5;
 for (const d of [OUT, CACHE, ABS_DIR]) mkdirSync(d, { recursive: true });
 const log = (...a) => console.log(...a);
 
@@ -309,16 +312,30 @@ const lgaCandidates = Object.entries(geo.lga)
   .filter(([c, o]) => o.pop > 0 && !/^(Unincorporated|No usual address|Migratory)/i.test(o.name) && hasCot(c))
   .filter(([c]) => { const s = insideOf(c); return !s || !bigCodes.has(s); })
   .sort((a, b) => b[1].pop - a[1].pop);
+const addLga = (c, o) => { const id = 'lga' + c;
+  regions[id] = regions[id] || { name: o.name.replace(/ \((NSW|Vic\.|Qld|SA|WA|Tas\.|NT|ACT)\)$/, ''), kind: 'lga', st: o.st, pop: o.pop, code: c, inside: insideOf(c) ? geo.sua[insideOf(c)].name : null };
+  return id; };
 const mixed = big.slice();
 for (const [c, o] of lgaCandidates) {
   if (mixed.length >= LIST_SIZE) break;
-  const id = 'lga' + c; regions[id] = { name: o.name.replace(/ \((NSW|Vic\.|Qld|SA|WA|Tas\.|NT|ACT)\)$/, ''), kind: 'lga', st: o.st, pop: o.pop, code: c, inside: insideOf(c) ? geo.sua[insideOf(c)].name : null };
-  mixed.push(id);
+  mixed.push(addLga(c, o));
 }
-/* a council keeps its state in its name where it would otherwise share one with another region in the list (Central Coast, Tas.) */
-for (const id of mixed) if (regions[id].kind === 'lga' && mixed.some(o => o !== id && regions[o].name === regions[id].name)) regions[id].name = geo.lga[regions[id].code].name;
-const used = new Set([...top, ...mixed]);
+/* Saskia's rule as she put it (Van, 2026-11-30: "add an option for 200"): every SUA, then the most populous councils
+   with most of their people (Census 2021) outside every SUA, to 200 in all */
+const inSuas = code => { const o = geo.lga[code], t = o.persons || 0; return t ? Object.values(o.suas).reduce((a, p) => a + p, 0) / t : 0; };
+const all = suaIds.filter(id => regions[id].pop > 0);
+for (const [c, o] of lgaCandidates) {
+  if (all.length >= ALL_SIZE) break;
+  if (inSuas(c) < INSIDE) all.push(addLga(c, o));
+}
+const used = new Set([...top, ...mixed, ...all]);
 for (const id of Object.keys(regions)) if (!used.has(id)) delete regions[id];
+/* a council's name says which one it is where it would otherwise be read as another region: its state where another
+   council shares the name (Central Coast, Tas.; Latrobe, Vic. and Tas.), "(council)" where an urban area of the same
+   name is in one of its lists (Gympie). Worked out for all of them first, so both of a pair change. */
+const clash = Object.keys(regions).filter(id => regions[id].kind === 'lga' && Object.keys(regions).some(o => o !== id && regions[o].name === regions[id].name
+  && (regions[o].kind === 'lga' || [top, mixed, all].some(l => l.includes(id) && l.includes(o)))));
+for (const id of clash) { const r = regions[id], abs = geo.lga[r.code].name; r.name = abs !== r.name ? abs : r.name + ' (council)'; }
 
 /* smooth v workforce: the 36 Runway v Demand markets, as tools/runway-demand.html holds them */
 const rvd = (() => { const t = readFileSync(join(ROOT, 'tools', 'runway-demand.html'), 'utf8'), ln = t.split('\n').find(l => /^const RAW = \{/.test(l)); if (!ln) throw new Error('RAW not found in runway-demand.html');
@@ -400,10 +417,10 @@ for (const [id, r] of Object.entries(regions)) {
   outRegions[id] = o;
 }
 const payload = {
-  note: 'Market Cycles, Regional growth: the 100 most populous Significant Urban Areas (lists.top), and every SUA of 50,000 people or more followed by the most populous councils outside them (lists.mixed), with ABS population (pop), the Runway v Demand market type (type), and two 12-month median series per region and property type in $100 on data.months (v.lga: the councils it covers, weighted by its people in each; v.sub: the Cotality suburbs inside it, weighted by sales; each { s: first index into months, d: values }). Capitals carry no series: the page uses cl_capital_history and the Forge. Built by scripts/build-cl-region-history.mjs from the CoreLogic CSTDAT4294 history (to June 2018), forge_cl_suburbs (from July 2018) and ABS ASGS Edition 3.',
+  note: 'Market Cycles, Regional growth: the 100 most populous Significant Urban Areas (lists.top), every SUA of 50,000 people or more followed by the most populous councils outside them (lists.mixed), and every SUA followed by the most populous councils with most of their people outside every SUA, 200 in all (lists.all), with ABS population (pop), the Runway v Demand market type (type), and two 12-month median series per region and property type in $100 on data.months (v.lga: the councils it covers, weighted by its people in each; v.sub: the Cotality suburbs inside it, weighted by sales; each { s: first index into months, d: values }). Capitals carry no series: the page uses cl_capital_history and the Forge. Built by scripts/build-cl-region-history.mjs from the CoreLogic CSTDAT4294 history (to June 2018), forge_cl_suburbs (from July 2018) and ABS ASGS Edition 3.',
   updated: new Date().toISOString(), from: H_FROM, to: TO, months: MONTHS, minSales: MIN_SALES, minCover: MIN_COVER,
   pop: { year: geo.erpYear, lgaYear: geo.lgaYear, source: 'ABS estimated resident population (ABS_ANNUAL_ERP_ASGS2021 SA2 sums; ' + geo.lgaFlow + ')' },
-  lists: { top, mixed },
+  lists: { top, mixed, all },
   match: { suburbs: subHit, of: subKeys, salesShare: +(salesHit / salesAll).toFixed(4), councilsUnmatched: lgaUnmatched.length },
   regions: outRegions,
 };
@@ -411,12 +428,14 @@ writeFileSync(join(OUT, 'cl_region_history.json'), JSON.stringify(payload));
 
 const pops = id => regions[id].pop;
 const bandOf = p => p >= 1e6 ? '1M+' : p >= 250e3 ? '250k-1M' : p >= 100e3 ? '100k-250k' : p >= 50e3 ? '50k-100k' : p >= 25e3 ? '25k-50k' : 'under 25k';   // the page's population bands
-for (const [name, list] of [['top', top], ['mixed', mixed]]) {
+for (const [name, list] of [['top', top], ['mixed', mixed], ['all', all]]) {
   const bands = {}, types = {}, kinds = {}; list.forEach(id => { bands[bandOf(pops(id))] = (bands[bandOf(pops(id))] || 0) + 1; types[regions[id].type || 'not typed'] = (types[regions[id].type || 'not typed'] || 0) + 1; kinds[regions[id].kind] = (kinds[regions[id].kind] || 0) + 1; });
   log('\nlist ' + name + ': ' + list.length + ' regions (' + Object.entries(kinds).map(([k, v]) => v + ' ' + k).join(', ') + '), population ' + Math.round(list.reduce((a, id) => a + pops(id), 0) / 1e6 * 10) / 10 + 'M, smallest ' + regions[list[list.length - 1]].name + ' ' + pops(list[list.length - 1]).toLocaleString('en-AU'));
   log('  bands: ' + Object.entries(bands).map(([k, v]) => k + ' ' + v).join(' · ') + '   types: ' + Object.entries(types).map(([k, v]) => k + ' ' + v).join(' · '));
 }
 log('\nmixed list councils: ' + mixed.filter(id => regions[id].kind === 'lga').map(id => regions[id].name + ' (' + regions[id].st + ' ' + Math.round(pops(id) / 1000) + 'k' + (regions[id].inside ? ', mostly in ' + regions[id].inside : '') + ')').join('; '));
+log('\nall list councils (share of their people in SUAs): ' + all.filter(id => regions[id].kind === 'lga').map(id => regions[id].name + ' (' + regions[id].st + ' ' + Math.round(pops(id) / 1000) + 'k, ' + Math.round(inSuas(regions[id].code) * 100) + '%)').join('; '));
+log('renamed councils: ' + (clash.map(id => regions[id].name).join('; ') || 'none'));
 log('typed regions: ' + Object.values(regions).filter(r => r.type).map(r => r.name + ' ' + r.type[0].toUpperCase() + (r.markets && r.markets.length > 1 ? ' [' + r.markets.join('+') + ']' : '')).join('; '));
 if (typeNotes.length) log('type notes: ' + typeNotes.join(' | '));
 log('Cotality councils with no ABS 2025 match (' + lgaUnmatched.length + '): ' + lgaUnmatched.slice(0, 30).join('; ') + (lgaUnmatched.length > 30 ? ' …' : ''));

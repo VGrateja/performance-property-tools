@@ -24,7 +24,7 @@ The presentation opens on the state of the market. Saskia asked for two charts a
 - `?view=growth`: eight bars that re-sort as the years run (press play, or drag the slider), Melbourne in teal and
   Darwin in amber because those are the markets the presentation is about. Under it, a strip naming the leader of
   each year. A switch picks "Rolling 10 years" (default) or "Long term".
-- `?view=regions` ("Regional growth", 2026-11-27): the same race over up to 100 regions, with filters. See
+- `?view=regions` ("Regional growth", 2026-11-27): the same race over up to 200 regions, with filters. See
   "Regional growth" below.
 - `?embed=1` draws one view at exactly 1280 x 720 with no app bar. `?theme=light|dark` picks the ground (an embed
   is dark by default; the page on its own follows the OS shade). `?mode=long` and `?play=1` set the growth view's
@@ -75,7 +75,7 @@ from 2007, speed, the year row, "Who led each year") plus six dropdowns:
 
 | Dropdown | Options | URL |
 |---|---|---|
-| Regions | Top 100 urban areas · Urban areas 50k+, then councils | `list=top\|mixed` |
+| Regions | Top 100 urban areas · Urban areas 50k+, then councils · All urban areas, then councils (200) | `list=top\|mixed\|all` |
 | Price | Councils it covers · Suburbs inside it | `price=councils\|suburbs` |
 | Market | All · Smooth · Workforce · Not typed | `market=smooth\|workforce\|untyped` |
 | Area | All · Capitals · Regional | `area=capitals\|regional` |
@@ -89,10 +89,10 @@ mining-boom town would otherwise flatten every other year. Over 25 bars ("All") 
 and the figures are dropped. Present from this tab shows it alone; the arrows still switch only falls and growth.
 
 **Data: `forge_cotality` / `cl_region_history`**, built by `node scripts/build-cl-region-history.mjs` (dry run writes
-`scratch/_mc-regions/cl_region_history.json`; `--write` stores it). `data.lists.top|mixed` (ids), `data.regions[id] =
+`scratch/_mc-regions/cl_region_history.json`; `--write` stores it). `data.lists.top|mixed|all` (ids), `data.regions[id] =
 { name, kind: capital|sua|lga, st, pop, type, city?, v? }`, `data.months`, `data.minSales`, `data.pop`, `data.match`.
 `v.lga|sub.H|U = { s, d }`: values in $100 on `data.months` from index `s`, null where blank. Capitals carry no `v`.
-About 440 KB. Unlike the capital history it **needs a re-run after each Cotality month** (the page cannot read 30,000
+About 560 KB. Unlike the capital history it **needs a re-run after each Cotality month** (the page cannot read 30,000
 suburb rows live); until then the race stops at the row's `to` month. The script reads the Forge through the Supabase
 CLI (`supabase db query --linked`, read-only SELECTs, one stored month at a time) and caches each source under
 `scratch/_mc-regions/cache` (`--fresh` re-reads the Forge months).
@@ -102,8 +102,16 @@ CLI (`supabase db query --linked`, read-only SELECTs, one stored month at a time
   2025 ERP (sum of SA2s). *Urban areas 50k+, then councils*: every SUA of 50,000 people or more (31), then councils
   (ABS LGA 2025, ERP 2025) from the most populous down, until 100. A council is **inside** an included SUA when at
   least half of its people (Census 2021 mesh-block counts) live in it, and is then left out; councils mostly inside
-  a smaller SUA, and unincorporated areas excluded, are eligible. A council keeps its state in its name only where
-  another region in the list shares the name (Central Coast (Tas.)).
+  a smaller SUA, and unincorporated areas excluded, are eligible. *All urban areas, then councils (200)* (added
+  2026-11-30, Van: "follow her rule, add an option for 200"): Saskia's rule as she wrote it. Every SUA with people
+  (102), then councils from the most populous down, until 200, leaving out a council when most of its people (Census
+  2021) live in SUAs, counting all of them together. The 98 councils run from Mid-Coast (99k) down to Glen Innes Severn
+  (9k). At 100 this rule leaves no room for councils, because the SUAs alone are 102. 21 of the councils hold 25–49% of
+  their people in a listed SUA, so a town and its council can both appear (Gympie and Gympie (council)).
+  A council's name says which one it is where it would otherwise be read as another region: its ABS name with the state
+  where another council in the row shares the name (Central Coast (Tas.), Latrobe (Vic.) / Latrobe (Tas.)), and
+  "(council)" where an urban area of the same name sits in one of its lists (Gympie (council)). The year-row codes
+  leave the bracket out.
 - **Capitals** use the capital series of Rolling capital growth (`cl_capital_history` + `forge_cl_suburbs` level
   capital) under both measures, so they match that chart figure for figure. Canberra is the "Canberra - Queanbeyan" SUA.
 - **Councils it covers**: the Cotality 12-month median of each council a region covers, chained as a weighted geometric
@@ -339,3 +347,11 @@ request interception, everything else is live; expected figures are worked out f
   are unchanged; the falls view does not fetch the new row. Present from the new tab shows it alone. Not yet in the
   presentation builder's Add embed list. Checks: `node scratch/_mc-regions/check-regions.mjs` (64), `node
   scratch/_mc-check.mjs` (77; its tab check now expects three tabs), `node scratch/_mc-present-check.mjs` (22).
+- 2026-11-30 (Van: "follow her rule, add an option for 200"): third Regions option **All urban areas, then
+  councils (200)** (`list=all`, `data.lists.all`). It applies Saskia's rule as she wrote it: every SUA (102), then the
+  most populous councils with most of their people outside the SUAs, to 200. Council names now say which council they
+  are wherever another region shares the name: Latrobe (Vic.) / (Tas.), and Gympie (council) beside the Gympie urban
+  area. This also shows in the 50k list. The year-row codes leave the bracket out; before this, Central Coast (Tas.) read
+  "CC(". The row was rebuilt and written on 2026-11-30 (about 690,000 characters, to 2026-08). The page reads an
+  older row without `all` and shows "No region matches" instead of failing. Checks: `node scratch/_mc-regions/check-regions.mjs` (75, with 11
+  on the 200 list).
