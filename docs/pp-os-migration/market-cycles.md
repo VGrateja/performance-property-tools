@@ -81,7 +81,7 @@ from 2007, speed, the year row, "Who led each year") plus six dropdowns:
 | Area | All · Capitals · Regional | `area=capitals\|regional` |
 | People | All sizes · 1M+ · 250k–1M · 100k–250k · 50k–100k · 25k–50k · Under 25k | `pop=1m\|250k\|100k\|50k\|25k\|small` |
 | Show | Top 10 (default) · Top 20 · Top 50 · All | `show=10\|20\|50\|all` |
-| Design (right of the first row) | Bar race (default) · State panels · Swarm · Rank lines · Heatmap (the last two **to come**) | `design=bars\|states\|swarm\|ranks\|heat` |
+| Design (right of the first row) | Bar race (default) · State panels · Swarm · Map · Rank lines · Heatmap | `design=bars\|states\|swarm\|map\|ranks\|heat` |
 
 `mode`, `years`, `growth`, `type`, `speed`, `play`, `theme` and `embed` work as on the capitals view. Every region
 wears its **state's** colour at full strength, a capital and a country town alike (below); the name is always beside
@@ -160,7 +160,7 @@ design; `rShowFrame()` keeps the shared chrome (the year, the play line, the str
 for the year. Switching disposes the old design and keeps the year on screen.
 
 ```js
-R_DESIGNS[key] = { label, needsShow, key, year, init(host, ctx), frame(ctx, quick), dispose() }
+R_DESIGNS[key] = { label, needsShow, showNote, key, year, states, init(host, ctx), frame(ctx, quick), dispose() }
 ctx = { ids, frames, at, fills, total, tokens, pacing, show, regions, figure, measure }
 ```
 
@@ -170,10 +170,11 @@ control, the ground or Present changed), never per year; `frame(ctx, quick)` dra
 `quick`, otherwise over `ctx.pacing.move` ms with `cubicOut`; `dispose` empties the host. An ECharts design keeps its
 instance in `rChart` (the page resizes it and closes its tooltips). The full contract is the comment above
 `R_DESIGNS` in the page. Each design lives between `/* ── design: <key> ── */` and `/* ── end design: <key> ── */`;
-`bars`, `states` and `swarm` are built (the last two in phase 2, below); `ranks` and `heat` are placeholders that show
-their name and "Coming next" in the chart area (`rComingNext`, `soon: true`), **to come** in phase 3. Until a design is
-built the dropdown leaves it out (and is hidden while only one is built) and `?design=<its key>` draws the bar race;
-`?designs=all` lists them all, for the build's own checks.
+all six are built: `bars` in phase 1, `states` and `swarm` in phase 2, `map`, `ranks` and `heat` in phase 3 (both below).
+`showNote` and `states: false` (optional) came with phase 3: the first is what Show's title says for a design that does
+not take every choice as given, the second hides the state key where a mark's colour is not its state. While designs
+were still to come a stand-in showed their name and "Coming next" (`rComingNext`, `soon: true`, `?designs=all`); it
+went with the last placeholder, and `?design=<anything unknown>` is the bar race.
 
 **Data: `forge_cotality` / `cl_region_history`**, built by `node scripts/build-cl-region-history.mjs` (dry run writes
 `scratch/_mc-regions/cl_region_history.json`; `--write` stores it). `data.lists.top|mixed|all` (ids), `data.regions[id] =
@@ -337,6 +338,142 @@ again (open tooltips are closed first); the year on screen is kept, and Play car
 canvas each time, because a width kept from before the font arrived is the fallback font's. The capitals and falls
 charts have no such redraw (their footnotes are a line or two and were not seen to shift).
 
+### Map, Rank lines and Heatmap (2026-11-30, phase 3)
+
+Van: "you don't need to use a bar, look online and see if there's other way to visualize this"; "make them look
+good, pleasing to eyes and something eye catching". Three more designs, so the dropdown now offers six and nothing is
+"to come". All three are drawn by the page itself with the phase 2 kit and move with `rGlide` (`cubicOut` over
+`ctx.pacing.move`, still for the hold).
+
+**Growth as a colour (`rScale`, shared by the Map and the Heatmap).** On a map a dot's place already says which state
+it is in, and a heatmap's rows are grouped by state, so in these two designs colour is free to show growth, and the
+state key steps aside for the scale's own legend (`states: false`). The scale is diverging and classed, nine classes:
+
+| | falls, mild → deep | reads 0% | rises, mild → strong |
+|---|---|---|---|
+| token | `--dn1` `--dn2` `--dn3` `--dn4` | `--flat` | `--up1` `--up2` `--up3` `--up4` |
+| dark ground | red 600, 500, 400, 300: `#CA1637` `#E72347` `#ED5A75` `#F17E93` | brand Dark Gray `#63666A` | bright blue 700, 600, 500, 300: `#0083A3` `#00A3CC` `#00C4F5` `#70E2FF` |
+| light ground | red 300, 500, 700, 800: `#F17E93` `#E72347` `#A5122D` `#810E23` | brand Light Gray `#D9D9D6` | bright blue 500, 600, 700, 800: `#00C4F5` `#00A3CC` `#0083A3` `#00627A` |
+
+Every colour is a step of the brand's tone ramps (the two greys are the brand's secondary greys); a stronger figure is
+the lighter mark on the dark ground and the darker one on the light ground. Red and bright blue are warm and cool
+opposites, the bright-blue ramp is the one nearest the brand's teal, and neither arm is ever a rainbow. Each arm
+passes the dataviz validator's ordinal checks on its own ground (`validate_palette.js "<four steps>" --mode <ground>
+--surface <ground colour> --ordinal`: one hue, lightness in order, adjacent steps 0.06 apart or more, the faintest
+step 2:1 or more against the ground; measured 3.9:1 and 3.0:1 on dark, 2.1:1 and 2.6:1 on light). `--land` is the
+map's states (a wash of the ink).
+
+The stops are **fixed for the whole run** (worked out again only when a control changes the regions, the measure or
+the period), so a boom year looks like a boom year. Each arm has its own step, because falls are fewer and shallower
+than rises and one step for both would put every fall in a single class: the step is a third of the figure that four
+in five of the run's rises (or falls) stay under, taken to the nearest of 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8 × a power of
+ten. The classes of rises are then under 1 step, 1 to 2, 2 to 3, and 3 or more; falls likewise. With fewer than one
+fall to a hundred rises (Long term; the capitals alone) there is nothing to take a step from and the falls take the
+rises' step, 25 at most (a price cannot fall by more than 100%, and the deepest class must be one a figure can
+reach). A figure that reads 0% at the precision shown (0 decimals for total growth, 1 for a yearly rate) is the grey.
+`rScaleKey` draws the legend: what the colour measures, nine swatches (the grey a sliver between the arms) and the
+stop under each join.
+
+**Design: Map (`design=map`).** Every region is a dot where it is, on the eight states as soft shapes with a hairline
+of the ground between them.
+
+- **Two maps.** Three in four of the regions sit in the south-east, a few pixels apart at the scale of the whole
+  country. So that corner (137–154°E, 24.6–39.4°S: Whyalla to Byron Bay, Bundaberg to Wilsons Promontory) is drawn
+  again beside the map 2.2 times larger, in a framed panel, its extent boxed on the whole map and joined to the panel
+  by two hairlines. The dots keep their size in both, so only the distances grow. A region in the corner is on both
+  maps and both answer to the pointer.
+- **Projection.** Flat, with east–west drawn at the cosine of the middle latitude of the states' bounding box (27°S):
+  `x = x0 + (lng − west) · cos · k`, `y = y0 + (north − lat) · k`, `k` set so the country (or the corner) is as tall
+  as the chart area less 8px. The bounding box is read from the asset's shapes, so nothing about the country is
+  written into the page except the corner's four numbers and where each state's name sits.
+- **Dots.** Colour is the growth class. Area follows people (the most populous region 12px in radius, none under
+  3.5), the largest drawn first, each inside a 1.5px ring of the ground. A region with no figure that year is a faint
+  hollow ring. On the dark ground a dot in the strongest class of either arm wears a soft halo of its colour, so a
+  boom year lights up; on the light ground, where that class is already the darkest mark, there is none (it read as
+  a pale ring round every dot). When the years play a dot's colour glides to its new class over the move, with a small swell when its class changes
+  (a dot whose class stays is not touched); a dot losing its figure keeps its colour while it fades to hollow.
+- **Names.** The capitals, each once: in the corner's panel when it is there, else on the whole map. The leader and
+  the laggard of the year, with their figures, and an ink ring on their dots. A name takes the seat beside its dot
+  that covers the fewest dots (right, left, above, below, then the four corners), never over another name, and off
+  the states' names when it has the choice; where every seat is taken it stands a line or two off, joined to its dot
+  by a hairline. A name in the panel may run out over the panel's right edge, across the sea, as far as the legend.
+- **Legend**, top right over the page's large year: the scale, then what a dot's size means (a round number of
+  people for the largest size, "under n" for the smallest) and a hollow dot.
+- **Tooltip**: the nearest dot within 8px on either map (among dots the pointer is inside, the smallest; of two as
+  small, the nearer centre): region · state, the figure and what it measures, "n people · Place p of N". Its chip is
+  the dot's own colour, the growth class (`rTipHtml` takes it as a fifth argument).
+- `key` reads "Dot area: people · colour: growth", and adds **"a council's dot is at the middle of its area, not on
+  its town"** when the list has councils: that is the known limit of the asset's points for a large council.
+- `needsShow: false`, `states: false`; the page's large year stays.
+
+**The map asset: `assets/geo/au-regions.json`** (49 KB; fetched only when the Map is first picked, then kept in
+memory; `?v=` is the day it was built, a constant in the design that must change with the file).
+`{ source, built, states: <GeoJSON FeatureCollection, 8 features, properties.name = 'NSW' … 'ACT', MultiPolygon, lng/lat>,
+points: { '<region id>': [lng, lat] } }`. It holds a point for every urban area and every council (648), so a new
+list needs no rebuild. An urban area's point is the middle of its largest part; a capital's is its city centre; a
+council's is the middle of its area. Rebuild with `node scripts/build-region-map.mjs` (`--check` reports and writes
+nothing): it reads the ABS map service (`geo.abs.gov.au`: ASGS 2021 states and Significant Urban Areas, ASGS 2025
+Local Government Areas, generalised), drops island specks and the island territories, and refuses to write if the
+states or the points look wrong. **Source and licence:** Australian Bureau of Statistics, Australian Statistical
+Geography Standard (ASGS) Edition 3, CC BY 4.0; the slide's footnote already credits the ABS. No Cotality figure is in
+the file. While it loads the chart area says "Loading the map…"; if it cannot be had it says so quietly, the rest of
+the slide keeps working, and picking another design and then Map tries again (a redraw does not, so a failure cannot
+loop).
+
+**Design: Rank lines (`design=ranks`).** A bump chart: the years across, a region's place among all regions with a
+figure that year down, 1 at the top.
+
+- Only the regions in **the top N of the year on screen** are drawn (N from Show: Top 10 or Top 20; **Top 50 and All
+  draw the top 20**, and Show's title says so through `showNote`), each as one smooth line in its state's colour,
+  traced back through every year it has a figure: "this year's leaders, and how they got here". A year with no figure
+  breaks the line.
+- The rows are the places 1 to N, evenly spaced. Every lower place shares a thin band under them (marked at 50 and
+  100, or 100 and 200), where a line is drawn fainter, so a climb from deep in the field is seen without the rows
+  stretching to place 200.
+- The lines are drawn **only as far as the year on screen** (a clip): a dot rides each line's end, and beside it the
+  place, the name and the figure (a capital's name heavier, the leader's figure heavier). Played, the end runs along
+  the line to the next year over the move; lines of regions that leave the top N fade as the newcomers' fade in.
+  A jump or a scrub redraws at once. The years stop short of the right edge by exactly what the widest name needs.
+- The years are named along the foot (every fifth, and the one on screen), so `year: false`.
+- **A chip of the state key picks out that state's lines** and the rest step back; the same chip again clears it. It
+  holds through years, play and control changes, and is gone when another design is picked. This is the one design
+  that listens outside the chart area: the listener, the pointer on the chips and their faded look are put on in
+  `init` and taken away in `dispose`.
+- **Tooltip**: the year nearest the pointer of those drawn, then the line nearest it in that year: region · state,
+  its figure and "Place p of N" in **that** year.
+- `needsShow: true`; `frame()` returns how many lines are drawn, and the count reads "Top 20 of 100 regions with
+  figures".
+
+**Design: Heatmap (`design=heat`).** Every region in every year at once: a row is a region, a column a year, a cell
+that region's growth to that year on the Map's scale and legend. A year with no figure is left as the ground.
+
+- Rows are grouped by state in the state key's order, each group with the state's chip and name; inside a group, in
+  the order of the latest figures, strongest first. A hundred rows are about 3px each and two hundred half that: a
+  texture read a state at a time, with the pointer for the detail. A group is never under 12px (so the ACT's one row
+  and the Territory's few can be seen and pointed at) and a row never over 22px. Cells are a pixel apart across, and
+  down where a row is 5px or more. A capital's row carries an ink dot.
+- **The cells are painted on a canvas** (2x at least), the names, years and outlines in SVG over it. As SVG rects,
+  rows a pixel or two tall left hairline seams of the ground wherever a row's edge fell inside a pixel; on the canvas
+  every edge is on a whole pixel and two rows share the edge between them.
+- The years are named along the top (every fifth, and the one on screen); that year's column is outlined, and the
+  outline glides to the next year over the move.
+- **Tooltip**: the cell under the pointer, whatever its year: region · state, the figure, "Place p of N that year";
+  the cell is outlined.
+- `needsShow: false`, `states: false`; the large year stays, clear of the grid.
+
+**Added to the registry contract and the kit.** `showNote` (what Show's title says for a design that does not take
+every choice as given), `states: false` (hide the state key), and the count's wording for a design that takes Show
+and returns a count ("Top 20 of 100"). Kit: `rScale`, `rScaleKey`, `rNote` (a design's own quiet message, `.cy-rnote`),
+and `rTipHtml`'s optional chip colour. Removed with the last placeholders: `rComingNext`, `soon`, `.cy-rsoon` and
+`?designs=all`.
+
+**Polish across the six (same pass).** Axis-like text (years, places, the legend's stops) is 11px in the muted ink
+in every design; names are ink on a halo of the ground; every tooltip is the one box (`.cy-rtip`, or the bar race's
+ECharts tooltip dressed the same). A fall that rounds to nothing now reads "0%" in every tooltip, as it already did
+beside the marks (`ctx.figure` follows `rFig`). Not changed: the Swarm's fixed scale still leaves its left end empty
+in years with no falls, and its densest lanes still overlap on the 200 list; State panels still shows few rows for
+the eastern states.
+
 ## In the presentation builder
 
 `tools/presentation.html` lists both under Add embed ("Biggest falls since 1980", "Fastest-growing capital"). They
@@ -363,6 +500,15 @@ go in at the full slide (`EMBED_KINDS` entries with `full: true`, 1280 x 720).
   tests in a contracts module, with no DOM: the tile capacities and each tile's leaders, the one scale and the
   broken-bar rule (State panels); the fixed scale with its margins, the placing of dots in a lane, and the lane
   heights (Swarm). Text widths come from `echarts.format.getTextRect` in the hub; any canvas `measureText` does.
+- From phase 3 (2026-11-30): **Map**, **Rank lines** and **Heatmap** as one block each, plus `rScale`, `rScaleKey`,
+  `rNote`, the nine scale tokens and `--land` on both grounds, the style rules `.cy-rnote` and `.cy-states.pick`, and
+  the registry's `showNote` and `states`. The Map needs `assets/geo/au-regions.json` served as a static asset (copy it
+  with `scripts/build-region-map.mjs`, which is self-contained and reads only the ABS map service) and the ABS credit
+  it already has in the footnote. All three keep the imperative `init` / `frame` / `dispose` and need no chart
+  library; the Heatmap paints a canvas. Rules worth tests in a contracts module, with no DOM: the scale's steps and
+  classes (including the too-few-falls case and the 0% class); the projection and which regions fall in the corner;
+  a dot's radius; the top N per year, each region's place and the band's scale; the heatmap's row order and group
+  heights. The name-seating rule (the Map) is geometry over measured text and is easiest ported as it stands.
 
 ## Checks (hub, in `scratch/`)
 
@@ -388,11 +534,30 @@ gets it, switching designs, the measured move and hold at each speed and the eas
 Present at 1920 x 1080 and the OS shade. `_mc-regions/probe-capitals-order.mjs` lists the years the capitals race
 draws out of order (none now; `--old` runs the same reader on the committed page). `_mc-regions/shots-phase2.mjs`
 takes the pictures (`_mc-regions/shots-phase2/`).
+`_mc-regions/check-phase3.mjs` (2026-11-30, the same harness; sections `a` to `f` can be run alone) works every rule
+out again, apart from the page's code, and compares it with what is on screen. `a`: the dropdown as a person gets
+it, `?design=`, twelve switches (the year kept, nothing left behind, the SVG ids and the state key's listener gone
+with their design, a glide cut short by a switch paints nothing afterwards), the map's file (fetched once, only when
+the Map is picked; a 404; a slow file), and the redraw when the chart area changes or a font lands. `b`: the nine
+tokens on both grounds and the stops for six settings. `c` Map, `d` Rank lines, `e` Heatmap, each for the three
+lists, houses and units, total and yearly, every year, both grounds and six or seven filters: every dot where its
+point projects, in its class's colour, sized by its people, hollow with no figure, the names by their dots and never
+over one another; the lines drawn being the top N, each line's every point, the clip at the year on screen, the
+state pick; every cell read off the canvas pixel by pixel, the row order and heights, the outline in every year.
+`f`: the move and the hold measured from inside `rGlide` at each speed with the easing, stillness during the hold,
+a tooltip tried on every region, line end and row, Present at 1920 x 1080 and the OS shade.
+`_mc-regions/shots-phase3.mjs` takes the pictures (`_mc-regions/shots-phase3/`), `p3-contact.mjs` the six designs side
+by side.
 
 ## Not checked yet
 
 - Inserting the embed into a real deck and presenting it (needs an editor account; the check does not write to a deck).
 - How an embed behaves in a deck's PDF or JPG export.
+- The Map on the live site (phase 3): the checks ran on the local server only. After the first deploy with
+  `assets/geo/au-regions.json` in it, pick Map once on the live page and once in a deck embed. Without the file the
+  chart area says "The map could not be loaded" and every other design still works.
+- The three phase 3 designs with a keyboard alone: their tooltips answer to the pointer only (as State panels and
+  Swarm), and the state key's chips under Rank lines take a click, not a key.
 
 ## Changelog
 
@@ -612,4 +777,22 @@ takes the pictures (`_mc-regions/shots-phase2/`).
   page with `--old`), `node scratch/_mc-regions/check-phase1.mjs` (194; the assertions for `states` and `swarm` now
   expect a drawn design, not "Coming next", its placeholder tests use `heat`, and the capitals race is expected
   without `realtimeSort`), `node scratch/_mc-regions/check-regions.mjs` (75), `node scratch/_mc-check.mjs` (77),
+  `node scratch/_mc-present-check.mjs` (22). pp-os: none of this is ported; see "What the port needs".
+- 2026-11-30, phase 3 of three (Van: "you don't need to use a bar, look online and see if there's other way to
+  visualize this"; "make them look good, pleasing to eyes and something eye catching"). **Design: Map**
+  (`design=map`): a dot per region where it is, on the eight states, its colour its growth and its area its people;
+  the south-east drawn again 2.2 times larger beside it; the capitals, the leader and the laggard named; shapes and
+  points from the new `assets/geo/au-regions.json` (ABS, CC BY 4.0; `node scripts/build-region-map.mjs`), fetched when
+  the Map is first picked. **Design: Rank lines** (`design=ranks`): a bump chart of the top 10 or 20 of the year on
+  screen, each line traced back and drawn as far as that year; a chip of the state key picks out a state. **Design:
+  Heatmap** (`design=heat`): every region in every year, rows by state, cells on a canvas. The Map and the Heatmap
+  share **a diverging growth scale** (`rScale`: red for falls, bright blue for rises, the brand's grey at 0%, nine
+  tokens per ground, stops fixed for the run). The Design dropdown now offers six; the "Coming next" stand-in is gone.
+  A tooltip no longer reads "−0%". Details in "Map, Rank lines and Heatmap" above. Shipped with its two new files
+  (`assets/geo/au-regions.json`, `scripts/build-region-map.mjs`): the Map needs the first. Checks: `node
+  scratch/_mc-regions/check-phase3.mjs` (265), `node scratch/_mc-regions/check-phase1.mjs` (199; its design
+  assertions now expect six built designs, `map` among them, with Show left on for Rank lines; the contract's `key`
+  and `year: false` are tried on Rank lines instead of a placeholder; a tooltip's "0%"), `node
+  scratch/_mc-regions/check-phase2.mjs` (170; the dropdown's six designs, `?design=ranks|heat` moved to the phase 3
+  check, a tooltip's "0%"), `node scratch/_mc-regions/check-regions.mjs` (75), `node scratch/_mc-check.mjs` (77),
   `node scratch/_mc-present-check.mjs` (22). pp-os: none of this is ported; see "What the port needs".
