@@ -1011,30 +1011,45 @@ R_DESIGNS.states = (() => {
    of them leads. Dots that would overlap stand off the lane's centre line, the largest placed first and then the
    list's order, each in the free spot nearest the line: the same figures always give the same picture. A lane is as
    tall as its swarm stands in its tallest year; height left over is shared equally, and when there is not enough the
-   lanes shrink in proportion (none thinner than 22px, or than its largest dot). In a year when a lane has no free
-   spot left for a dot, the dot takes the spot inside the lane where it is least under its neighbours: dots overlap
-   there, each inside its ring, rather than spill into the next lane.
+   lanes shrink in proportion (none thinner than 22px, or than its largest dot), the upper half of the top lane and
+   the lower half of the bottom one less than the rest: a cloud there has no neighbour on that side to stand in.
+   NO TWO DOTS OVERLAP (Van, 2026-11-30: "fix the swarm overlap"). A lane is where a state's cloud is centred, not a
+   wall: before, a dot whose lane had no free spot left at its figure stood on its neighbours (1,156 pairs over the
+   years of the 200 list) while the chart beside the lane stood empty. Now a state's dots fill its own lane first,
+   and a dot with no free spot left there takes the free spot nearest its state's line beyond the lane, clear of
+   every dot already placed whatever its state, and inside the chart. So in a year when a state's regions bunch at
+   one figure its cloud stands taller than its lane, in room its neighbours are not using, and the colours keep the
+   states apart. With room to spare the picture is as it was. A dot is always at its figure: none is moved sideways.
+   Should some dot in some year have no free spot anywhere in the chart at its figure, the dots are drawn smaller
+   until every one has: first the towns, which are the crowd (the smallest dot comes down from 3.5px in radius
+   towards 2, the cities keeping their size), then every dot by the same share; each is found by halving, six times.
+   Only if that fails at a fifth of the size (not seen on any list) does a dot take the place where it is least under
+   its neighbours.
    A region with no figure that year fades out where it was and fades back in where it returns. Named: the leader and
    the laggard of the whole field with their figures, and the capitals; a line marks the median of all regions. */
 R_DESIGNS.swarm = (() => {
   const ORDER = ['NSW', 'VIC', 'QLD', 'SA', 'WA', 'TAS', 'NT', 'ACT'];
   const TOP = 18, FOOT = 24, SIDE = 58, GUT = 30, RING = 1.5, FS = 10.5;   /* above the lanes (the median's label); the axis; the lane names; a margin for figures off the scale; the ring; the names */
+  const BIG = 16, SMALL = 3.5, LEAST = 2;   /* a dot's radius: the most populous region; the smallest dot; the least the smallest dot comes down to before every dot shrinks together */
   let host = null, svg = null, tip = null, L = null, dot = {}, cur = {}, tags = [], mid = null, stop = () => {}, now = null, hot = null;
-  /* where a lane's dots stand in year f, as offsets from its centre line, in a lane of this half height (Infinity: as much as they want) */
-  const pack = (ln, f, half) => { const put = [];
-    ln.ids.forEach(id => { if (f.v[id] == null) return; const x = L.x(f.v[id] * 100), r = L.rad[id], lim = half - 1 - r, ban = [], near = []; let y = 0, best = Infinity, clear = -1;
-      put.forEach(p => { const d = r + p.r + RING, dx = Math.abs(x - p.x); if (dx < d) { const s = Math.sqrt(d * d - dx * dx); ban.push([p.y - s, p.y + s]); near.push(p); } });
-      [0].concat(...ban).forEach(c => { if (Math.abs(c) < best && Math.abs(c) <= lim + 1e-6 && !ban.some(k => c > k[0] + 1e-6 && c < k[1] - 1e-6)) { best = Math.abs(c); y = c; } });
-      /* no free spot inside the lane: the spot inside it, tried px by px outward from the centre line, where the dot is least under its neighbours */
-      if (best === Infinity) for (let i = 0, c = 0; Math.abs(c) <= lim; i++, c = (i % 2 ? -1 : 1) * Math.ceil(i / 2)) { const m = Math.min(...near.map(p => Math.hypot(x - p.x, c - p.y) / (r + p.r + RING))); if (m > clear + 1e-9) { clear = m; y = c; } }
-      put.push({ id, x, y, r }); });
-    return put; };
+  /* the free spot nearest a line for a dot of radius r at x, among the dots already put, its edges between lo and hi; null when there is none */
+  const spot = (put, x, r, line, lo, hi) => { const ban = []; let a = null, b = null;
+    put.forEach(p => { const d = r + p.r + RING, dx = Math.abs(x - p.x); if (dx < d) { const q = Math.sqrt(d * d - dx * dx); ban.push([p.y - q, p.y + q]); } });
+    /* each dot near bars a stretch; stretches that run into each other are one. The line is free, or the spot is the nearer end of the stretch that holds it */
+    ban.sort((p, k) => p[0] - k[0]);
+    for (const k of ban) { if (a !== null && k[0] <= b + 1e-6) { if (k[1] > b) b = k[1]; continue; } if (a !== null && line > a + 1e-6 && line < b - 1e-6) break; a = k[0]; b = k[1]; }
+    if (a === null || !(line > a + 1e-6 && line < b - 1e-6)) a = b = line;
+    const up = a >= lo + r - 1e-6, down = b <= hi - r + 1e-6;
+    return up && (!down || line - a <= b - line) ? a : down ? b : null; };
+  /* puts these dots of year f, in the order given, among the dots already put: each in the free spot nearest line(id), its edges between lo(id) and hi(id). Returns the ones with no such spot, not put */
+  const place = (put, ids, f, line, lo, hi) => ids.filter(id => { if (f.v[id] == null) return false; const x = L.x(f.v[id] * 100), r = L.rad[id], y = spot(put, x, r, line(id), lo(id), hi(id)); if (y != null) put.push({ id, x, y, r }); return y == null; });
   function init(h, ctx){
     dispose(); host = h;
     const T = ctx.tokens, R = ctx.regions, W = host.clientWidth, H = host.clientHeight, lane = {}; let y = TOP;
     ORDER.forEach(s => { lane[s] = { st: s, ids: [] }; });
-    /* a dot's area follows its people: the most populous region is 16px in radius, no dot under 3.5 */
-    const most = Math.max(...ctx.ids.map(id => R[id].pop)), rad = {}; ctx.ids.forEach(id => { rad[id] = Math.max(3.5, 16 * Math.sqrt(R[id].pop / most)); });
+    /* a dot's area follows its people: the most populous region is BIG in radius, no dot under the smallest; size(small, share) sets every radius */
+    const most = Math.max(...ctx.ids.map(id => R[id].pop)), rad = {}, size = (small, share) => { ctx.ids.forEach(id => { rad[id] = Math.max(small, BIG * Math.sqrt(R[id].pop / most)) * share; }); };
+    size(SMALL, 1);
     /* the scale, fixed for the run: wide enough that in no year more than 3 dots in 100 are off either end, in round
        steps, zero included; an extreme no more than one step past an end stretches the scale to take it in, one
        further off waits in the margin at that end */
@@ -1044,18 +1059,40 @@ R_DESIGNS.swarm = (() => {
     const step = rNice((b - a) / 9); let lo = Math.floor(a / step) * step, hi = Math.ceil(b / step) * step;
     if (min < lo && min >= lo - step) lo -= step; if (max > hi && max <= hi + step) hi += step;
     const n = Math.round((hi - lo) / step), under = min < lo, over = max > hi, x0 = SIDE + (under ? GUT : 12), x1 = W - (over ? GUT : 18), band = GUT - 6;
-    L = { lanes: ORDER.map(s => lane[s]), rad, x: v => v < lo ? SIDE + band / 2 : v > hi ? W - band / 2 : x0 + (v - lo) / (hi - lo) * (x1 - x0) };
+    L = { lanes: ORDER.map(s => lane[s]), rad, order: [], at: {}, x: v => v < lo ? SIDE + band / 2 : v > hi ? W - band / 2 : x0 + (v - lo) / (hi - lo) * (x1 - x0) };
     /* the largest dots first: a capital holds the centre line, and no small dot is hidden under it */
-    ctx.ids.slice().sort((p, k) => rad[k] - rad[p]).forEach(id => { lane[R[id].st].ids.push(id); });
-    /* the lanes: each as tall as its swarm stands in its tallest year (need: the furthest a dot's edge gets from the
-       centre line). With room to spare the rest is shared equally; without, the lanes share the height in proportion
-       to their needs, none under its least (22px, or its largest dot and 6) */
-    L.lanes.forEach(ln => { ln.need = 0; ctx.frames.forEach(f => pack(ln, f, Infinity).forEach(p => { ln.need = Math.max(ln.need, Math.abs(p.y) + p.r); })); ln.least = Math.max(22, 2 * Math.max(0, ...ln.ids.map(id => rad[id])) + 6); });
-    const room = H - TOP - FOOT, want = L.lanes.map(ln => Math.max(ln.least, 2 * ln.need + 2)), spare = room - want.reduce((t, w) => t + w, 0);
-    if (spare >= 0) L.lanes.forEach((ln, i) => { ln.h = want[i] + spare / L.lanes.length; });
-    else for (;;) { const sum = L.lanes.reduce((t, ln) => t + (ln.h ? 0 : ln.need), 0), free = room - L.lanes.reduce((t, ln) => t + (ln.h || 0), 0), thin = L.lanes.find(ln => !ln.h && !(free * ln.need / sum >= ln.least));
-      if (!thin) { L.lanes.forEach(ln => { ln.h = ln.h || free * ln.need / sum; }); break; } thin.h = thin.least; }
-    L.lanes.forEach(ln => { ln.cy = y + ln.h / 2; y += ln.h; });
+    ctx.ids.slice().sort((p, k) => rad[k] - rad[p]).forEach(id => { lane[R[id].st].ids.push(id); L.order.push(id); });
+    /* the lanes, as two halves each, above and below the line. A half wants as much as the swarm stands off the line
+       in its tallest year (need: the furthest a dot's edge gets from it) and 1, never less than half the lane's least
+       (22px, or its largest dot and 6). With room to spare the rest is shared equally. Without, the halves share the
+       height in proportion to their needs, none under its least and none over its want; the outer halves of the top
+       and bottom lanes count for 1.5 of their need, since a cloud there has no neighbour to stand in */
+    const none = () => -Infinity, all = () => Infinity, half = [], room = H - TOP - FOOT;
+    L.lanes.forEach((ln, i) => { let need = 0; ctx.frames.forEach(f => { const put = []; place(put, ln.ids, f, () => 0, none, all); put.forEach(p => { need = Math.max(need, Math.abs(p.y) + p.r); }); });
+      const least = Math.max(22, 2 * Math.max(0, ...ln.ids.map(id => rad[id])) + 6) / 2;
+      [!i, i === L.lanes.length - 1].forEach(outer => half.push({ w: need * (outer ? 1.5 : 1), least, want: Math.max(least, need + 1), h: 0 })); });
+    const spare = room - half.reduce((t, q) => t + q.want, 0);
+    if (spare >= 0) half.forEach(q => { q.h = q.want + spare / half.length; });
+    else for (;;) { const open = half.filter(q => !q.h), sum = open.reduce((t, q) => t + q.w, 0), free = room - half.reduce((t, q) => t + q.h, 0), part = q => free * q.w / sum;
+      const thin = open.find(q => !(part(q) >= q.least)), full = thin ? null : open.find(q => part(q) > q.want);
+      if (thin) thin.h = thin.least; else if (full) full.h = full.want; else { open.forEach(q => { q.h = part(q); }); break; } }
+    L.lanes.forEach((ln, i) => { ln.top = y; ln.cy = y + half[2 * i].h; y = ln.bot = ln.cy + half[2 * i + 1].h; ln.ids.forEach(id => { L.at[id] = ln; }); });
+    /* a year's picture. Every dot, the largest first, takes the free spot nearest its state's line inside its own
+       lane; then the dots left over take the free spot nearest that line anywhere in the chart, clear of every dot
+       put before whatever its state. put.lost counts the dots with no free spot even so: each takes the place,
+       tried px by px outward from its line, where it is least under its neighbours */
+    const top = TOP + 1, foot = H - FOOT - 1, line = id => L.at[id].cy;
+    L.pack = f => { const put = [], lost = place(put, place(put, L.order, f, line, id => L.at[id].top + 1, id => L.at[id].bot - 1), f, line, () => top, () => foot); put.lost = lost.length;
+      lost.forEach(id => { const x = L.x(f.v[id] * 100), r = rad[id], to = line(id), near = put.filter(p => Math.abs(x - p.x) < r + p.r + RING); let clear = -1, at = to;
+        for (let i = 0, c = 0; i < 2 * room; i++, c = (i % 2 ? -1 : 1) * Math.ceil(i / 2)) { const q = to + c; if (q < top + r || q > foot - r) continue; const m = Math.min(...near.map(p => Math.hypot(x - p.x, q - p.y) / (r + p.r + RING))); if (m > clear + 1e-9) { clear = m; at = q; } }
+        put.push({ id, x, y: at, r }); });
+      return put; };
+    /* the dots are drawn at the largest size at which every one has a free spot in every year: as they are, or else
+       the smallest dot from SMALL down to LEAST and then every dot by a share, each by six halvings (the last call
+       leaves the radii as drawn) */
+    const fits = (small, share) => { size(small, share); return ctx.frames.every(f => !L.pack(f).lost); };
+    const halve = (from, to, ok) => { for (let i = 0; i < 6; i++) { const m = (from + to) / 2; if (ok(m)) from = m; else to = m; } ok(from); };
+    if (!fits(SMALL, 1)) { if (fits(LEAST, 1)) halve(LEAST, SMALL, m => fits(m, 1)); else halve(0.2, 1, m => fits(LEAST, m)); }
     svg = rSvg('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H, style: 'position:absolute;left:0;top:0;user-select:none' }, host);
     const text = (s, at) => { const e = rSvg('text', at, svg); e.textContent = s; return e; }, pc = v => (v < 0 ? '−' : '') + Math.abs(+v.toFixed(2)) + '%';
     if (under) { rSvg('rect', { x: SIDE, y: TOP, width: band, height: H - TOP - FOOT, fill: T.tile }, svg); text('under ' + pc(lo), { x: SIDE, y: H - 8, fill: T.mut, 'font-size': FS, 'font-weight': 500 }); }
@@ -1086,7 +1123,7 @@ R_DESIGNS.swarm = (() => {
   function frame(ctx, quick){
     const f = ctx.frames[ctx.at], R = ctx.regions, W = host.clientWidth, H = host.clientHeight, to = {}, place = {}, ranked = ctx.ids.filter(id => f.v[id] != null).sort((a, b) => f.v[b] - f.v[a]);
     ranked.forEach((id, i) => { place[id] = i; });
-    L.lanes.forEach(ln => pack(ln, f, ln.h / 2).forEach(p => { to[p.id] = { x: p.x, y: ln.cy + p.y, o: 1, v: f.v[p.id] }; }));
+    L.pack(f).forEach(p => { to[p.id] = { x: p.x, y: p.y, o: 1, v: f.v[p.id] }; });
     const half = ranked.length >> 1, m = ranked.length % 2 ? f.v[ranked[half]] : (f.v[ranked[half - 1]] + f.v[ranked[half]]) / 2, mx = L.x(m * 100), flip = mx + 8 + rWide('Median ' + rFig(ctx, m), 700, FS) > W;
     /* each name goes where it covers the fewest dots: right of its dot, left, above or below; never over another name or off the chart */
     const lead = ranked[0], lag = ranked.length > 1 ? ranked[ranked.length - 1] : null, boxes = [];
@@ -1269,10 +1306,17 @@ R_DESIGNS.map = (() => {
    A chip of the state key picks out that state's lines and the rest step back; the same chip again, or another,
    changes it. This is the one design that listens outside the chart area: the listener, the pointer on the chips and
    their faded look are put on in init and taken away in dispose, so the key is plain again for every other design.
-   Pointing at a line, in any year drawn, gives that region's place and figure in that year. */
+   Pointing at a line, in any year drawn, gives that region's place and figure in that year.
+   THE PAST STEPS BACK (Van, 2026-11-30: "fix the rank lines tangle"; twenty lines through 37 years at full strength
+   were one). A line is whole for the KEEP years before the year on screen, fades over the FADE before those and is
+   drawn at PAST of its strength before them: who leads now and how they came up, on a quiet ground of the older
+   years. It is one mask over the lines, its edge following the year, so nothing is redrawn as the years play; the
+   line pointed at is drawn again whole, over the rest and outside the mask. With a row for every region (the
+   capitals alone) the lines are few and stay whole. */
 R_DESIGNS.ranks = (() => {
   const ORDER = ['NSW', 'VIC', 'QLD', 'SA', 'WA', 'TAS', 'NT', 'ACT'];   /* the state key's chips, in their order */
   const LEFT = 34, TOP = 4, BAND = 44, FOOT = BAND + 18, NAME = 30;   /* the place numbers; above the first row; the band of the lower places; that and the years; from a line's end to its name */
+  const KEEP = 2, FADE = 4, PAST = 0.14;   /* a line is whole for KEEP years back from the year shown, fades over the FADE before those, and is this faint before them */
   let host = null, svg = null, tip = null, L = null, line = {}, cur = {}, stop = () => {}, now = null, hot = null, pick = null, onKey = null;
   function init(h, ctx){
     const keep = pick; dispose(); pick = keep; host = h;
@@ -1288,6 +1332,10 @@ R_DESIGNS.ranks = (() => {
     const text = (s, a, p) => { const e = rSvg('text', a, p || svg); e.textContent = s; return e; };
     const defs = rSvg('defs', {}, svg), clip = rSvg('rect', { x: 0, y: 0, width: 0, height: H }, rSvg('clipPath', { id: 'rRanksClip' }, defs)), fade = rSvg('linearGradient', { id: 'rRanksFade', x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
     [[0, 0], [0.3, 0.66], [1, 0.8]].forEach(s => rSvg('stop', { offset: s[0], 'stop-color': T.bg, 'stop-opacity': s[1] }, fade));
+    /* the past steps back (a mask over the lines: white shows, and its edge runs with the year shown), unless every region has a row: those lines are few and stay whole */
+    const tail = most > N ? rSvg('linearGradient', { id: 'rRanksTail', gradientUnits: 'userSpaceOnUse', y1: 0, y2: 0 }, defs) : null;
+    if (tail) { [[0, PAST], [1, 1]].forEach(s => rSvg('stop', { offset: s[0], 'stop-color': '#fff', 'stop-opacity': s[1] }, tail));
+      rSvg('rect', { x: 0, y: 0, width: W, height: H, fill: 'url(#rRanksTail)' }, rSvg('mask', { id: 'rRanksPast', maskUnits: 'userSpaceOnUse', x: 0, y: 0, width: W, height: H }, defs)); }
     /* every fifth year: a hairline and its name; the places down the left, and a mark or two in the band under them */
     const yrs = []; F.forEach((f, k) => { if (f.m.slice(5) !== '12' || +f.m.slice(0, 4) % 5) return; rSvg('line', { x1: num(x(k)), x2: num(x(k)), y1: TOP, y2: num(floor + BAND - 4), stroke: T.grid }, svg);
       yrs.push({ x: x(k), w: rWide(f.label, 400, 11), el: text(f.label, { 'data-year': k, x: num(x(k)), y: H - 4, 'text-anchor': 'middle', fill: T.mut, 'font-size': 11 }) }); });
@@ -1295,7 +1343,9 @@ R_DESIGNS.ranks = (() => {
     for (let p = 1; p <= N; p++) text(p, { 'data-place': p, x: LEFT - 14, y: num(y(p) + 3.6), 'text-anchor': 'end', fill: T.mut, 'font-size': 11 });
     (deep.length || most <= N + 3 ? deep : [most]).forEach(p => text(p, { 'data-place': p, x: LEFT - 14, y: num(y(p) + 3.6), 'text-anchor': 'end', fill: T.mut, 'font-size': 10, opacity: 0.8 }));
     if (most > N) rSvg('line', { x1: LEFT - 8, x2: num(x(n - 1)), y1: num(floor), y2: num(floor), stroke: T.grid }, svg);
-    const gLine = rSvg('g', { 'clip-path': 'url(#rRanksClip)' }, svg);
+    const gClip = rSvg('g', { 'clip-path': 'url(#rRanksClip)' }, svg), gLine = rSvg('g', tail ? { mask: 'url(#rRanksPast)' } : {}, gClip);
+    /* the line pointed at, drawn again over the others and not faded: its whole path */
+    const lit = rSvg('path', { 'data-lit': '', fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', style: 'display:none;pointer-events:none' }, gClip);
     rSvg('rect', { x: LEFT - 6, y: num(floor), width: W - LEFT + 6, height: BAND, fill: 'url(#rRanksFade)', style: 'pointer-events:none' }, svg);
     const edge = rSvg('line', { 'data-now': '', y1: TOP, y2: num(floor + BAND - 4), stroke: T.rule }, svg), gMark = rSvg('g', {}, svg), gTag = rSvg('g', {}, svg);
     const yr = text('', { 'data-now': '', y: H - 4, 'text-anchor': 'middle', fill: T.ink, 'font-size': 11, 'font-weight': 800 });
@@ -1317,14 +1367,15 @@ R_DESIGNS.ranks = (() => {
     const keyEl = $('#rStates'); keyEl.classList.add('pick'); keyEl.title = 'Click a state to pick out its lines. Click it again for all';
     onKey = e => { const s = e.target.closest('span'), i = s ? [...keyEl.children].indexOf(s) : -1; if (i < 0) return; pick = pick === ORDER[i] ? null : ORDER[i]; shade(); };
     keyEl.addEventListener('click', onKey);
-    L = { N, rank, place, x, y, dx, yrs, yr, edge, clip, make, tone, shade, thick }; shade();
-    api.key = 'The top ' + N + ' of the year shown, each traced back · heavier name: a capital city · click a state to pick out its lines';
+    L = { N, rank, place, x, y, dx, yrs, yr, edge, clip, make, tone, shade, thick, tail, lit }; shade();
+    api.key = 'The top ' + N + ' of the year shown, each traced back' + (tail ? ', fainter with the years · point at a line for its whole path' : ' · heavier name: a capital city') + ' · click a state to pick out its lines';
     tip = rTip(host);
-    const leave = () => { if (hot) line[hot].el.setAttribute('stroke-width', thick); hot = null; ring.style.display = 'none'; tip.hide(); };
+    const leave = () => { if (hot) line[hot].el.setAttribute('stroke-width', thick); hot = null; lit.style.display = ring.style.display = 'none'; tip.hide(); };
     /* the year nearest the pointer, of those drawn; then the line nearest it in that year, within 9px */
     svg.addEventListener('pointermove', e => { if (!now) return; const p = tip.at(e), k = Math.max(0, Math.min(now.k, dx ? Math.round((p[0] - LEFT) / dx) : 0)); let id = null, near = 9;
       now.top.forEach(q => { const pl = place[k][q], d = pl == null ? 99 : Math.abs(y(pl) - p[1]); if (d < near && tone(q) === 1) { id = q; near = d; } });
-      if (!id || p[0] < LEFT - 8) return leave(); if (id !== hot) { leave(); hot = id; line[id].el.setAttribute('stroke-width', thick + 1.4); }
+      if (!id || p[0] < LEFT - 8) return leave(); if (id !== hot) { leave(); hot = id; line[id].el.setAttribute('stroke-width', thick + 1.4);
+        if (tail) { lit.setAttribute('d', line[id].el.getAttribute('d')); lit.setAttribute('stroke', ctx.fills[id]); lit.setAttribute('stroke-width', thick + 1.4); lit.style.display = ''; } }
       ring.style.display = ''; ring.setAttribute('cx', num(x(k))); ring.setAttribute('cy', num(y(place[k][id])));
       tip.show(rTipHtml(ctx, F[k], id, 'Place ' + place[k][id] + ' of ' + F[k].n), p[0], p[1]); });
     svg.addEventListener('pointerleave', leave);
@@ -1337,9 +1388,10 @@ R_DESIGNS.ranks = (() => {
       const run = p0 != null && p1 != null, y1 = p1 != null ? L.y(p1) : c.y, v1 = p1 != null ? f.v[id] : c.v;
       moves.push({ id, run, stay: p1 == null, y0: run ? L.y(p0) : y1, y1, v0: run ? F[k - 1].v[id] : v1, v1, o0: step ? c.o : on[id] ? 1 : 0, o1: on[id] ? 1 : 0 });
       if (on[id]) { l.no.textContent = p1; l.val.setAttribute('font-weight', p1 === 1 ? 800 : 700); [l.el, l.mark, l.tag].forEach(e => { e.style.display = ''; }); } });
-    stop(); if (hot && !on[hot]) { line[hot].el.setAttribute('stroke-width', L.thick); hot = null; }
+    stop(); if (hot && !on[hot]) { line[hot].el.setAttribute('stroke-width', L.thick); L.lit.style.display = 'none'; hot = null; }
     now = { k, f, top }; L.yr.textContent = f.label; const half = rWide(f.label, 800, 11) / 2;
     stop = rGlide(step ? ctx.pacing.move : 0, e => { const m = 1 - e, a = m * m * m + 3 * m * m * e, b = 1 - a, bx = m * m * m * x0 + 3 * m * e * mid + e * e * e * x1;   /* a point e along the S from one year to the next */
+      if (L.tail) { L.tail.setAttribute('x1', (bx - (KEEP + FADE) * L.dx).toFixed(2)); L.tail.setAttribute('x2', (bx - KEEP * L.dx).toFixed(2)); }
       L.clip.setAttribute('width', (bx + 0.5).toFixed(2)); L.edge.setAttribute('x1', bx.toFixed(2)); L.edge.setAttribute('x2', bx.toFixed(2)); L.yr.setAttribute('x', bx.toFixed(2));
       L.yrs.forEach(q => { q.el.style.display = Math.abs(q.x - bx) < half + q.w / 2 + 6 ? 'none' : ''; });
       moves.forEach(mv => { const c = cur[mv.id], l = line[mv.id]; c.o = mv.o0 + (mv.o1 - mv.o0) * e; c.v = mv.v0 + (mv.v1 - mv.v0) * e; if (!mv.stay) { c.x = mv.run ? bx : x1; c.y = mv.y0 * a + mv.y1 * b; }

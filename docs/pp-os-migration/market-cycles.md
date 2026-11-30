@@ -296,21 +296,37 @@ bottom, every region a dot at its figure.
 
 - **A dot**: the state's colour inside a 1.5px ring of the ground; its area follows its people (radius 16px for the
   most populous region in view, the rest by the square root of their people, none under 3.5px). So the capitals read
-  as the large dots and most towns sit at the smallest size.
+  as the large dots and most towns sit at the smallest size. The dots are smaller only when some year has more swarm
+  than chart (see "No two dots overlap" below); on the lists as they open they are full size.
 - **The scale is fixed for the whole run**, so a dot moves only when its figure does. It is wide enough that in no
   year more than 3 dots in 100 are off either end, in round steps, zero included; an extreme no more than one step
   past an end stretches the scale to take it in. Figures further off wait in a shaded margin at that end, labelled
   "over" or "under" the last step, and keep their true figure in the tooltip and in the leader's name. So a mining
   town cannot flatten the rest.
-- **Where a dot stands in its lane**: the largest first (a capital holds the centre line), then the list's order;
-  each takes the free spot nearest the centre line, clear of the others ring to ring. The same figures always give
-  the same picture. When a lane has no free spot left for a dot, it takes the spot inside the lane where it is least
-  under its neighbours (tried px by px outward from the centre line), so dots overlap there rather than leave the
-  lane. On the 100 list that is a few pairs in the busiest years; on the 200 list it is common in the dense lanes.
-- **Lane heights**: each lane is as tall as its swarm stands in its tallest year. Height left over is shared equally
-  (a filter that leaves a few dots gives even lanes); when there is not enough (the full lists), the lanes share the
-  height in proportion to their needs; none thinner than 22px or than its largest dot plus 6. A lane with no region
-  under the filters is kept, its name faint.
+- **Where a dot stands**: the largest first (a capital holds its state's line), then the list's order; each takes
+  the free spot nearest its state's line, clear of the others ring to ring. The same figures always give the same
+  picture. A dot is always at its figure: none is moved sideways.
+- **No two dots overlap (2026-11-30, Van: "fix the swarm overlap").** Before, a dot whose lane had no free spot left
+  at its figure stood on its neighbours rather than leave the lane: 180 pairs over the years of the 100 list, 1,156
+  over the 200 list. A lane is now where a state's cloud is centred, not a wall. A state's dots fill its own lane
+  first; a dot with no free spot left there takes the free spot nearest its state's line **beyond the lane**, clear
+  of every dot already placed whatever its state, and inside the chart. So in a year when a state's regions bunch at
+  one figure its cloud stands taller than its lane, in room its neighbours are not using, and the colours keep the
+  states apart. About 1 dot in 20 stands beyond its lane over the years of the 100 list, 1 in 10 on the 200 list.
+  With room to spare (a filter that leaves few dots) nothing changes.
+  Should some dot in some year have no free spot anywhere in the chart at its figure, the dots are drawn smaller
+  until every one has: first the towns, which are the crowd (the smallest dot comes down from 3.5px towards 2, the
+  cities keeping their size), then every dot by the same share; each is found by halving, six times. That happens
+  under filters that leave many dots of one size (People: under 25k on the 200 list draws every dot at about 0.4 of
+  full size), not on the lists as they open. Tried first and dropped: only making the dots smaller (the towns came
+  down to 1.6px on the 200 list and the swarm was lost), and moving a crowded dot sideways (too little room gained).
+- **Lanes**: a lane is two halves, above and below its line. A half wants what the swarm stands off the line in its
+  tallest year (and 1px), never under half the lane's least (22px, or its largest dot plus 6). Height left over is
+  shared equally (a filter that leaves a few dots gives even lanes). When there is not enough (the full lists), the
+  halves share the height in proportion to their needs, none under its least and none over its want; **the outer
+  halves of the top and bottom lanes count for 1.5 of their need**, because a cloud there has no neighbour to stand
+  in (without it the top lane's cloud is flat against the top of the chart and hangs in a string below its line). A
+  lane with no region under the filters is kept, its name faint.
 - **Blanks**: a region with no figure that year fades out where it was, and fades back in where it returns.
 - **Named**: the leader and the laggard of the whole field with their figures (the leader heavier and larger), and
   the capitals. Each name goes right of its dot, left, above or below, whichever covers the fewest dots, never over
@@ -430,6 +446,15 @@ figure that year down, 1 at the top.
 - The rows are the places 1 to N, evenly spaced. Every lower place shares a thin band under them (marked at 50 and
   100, or 100 and 200), where a line is drawn fainter, so a climb from deep in the field is seen without the rows
   stretching to place 200.
+- **The past steps back (2026-11-30, Van: "fix the rank lines tangle").** Twenty lines traced through 37 years in
+  full strength were a tangle. A line is now whole for the 2 years before the year on screen, fades over the 4 before
+  those, and before them is drawn at 0.14 of its strength (`KEEP`, `FADE`, `PAST`): the eye gets "who leads now and
+  how they came up", with the older history as a quiet ground behind. It is one mask over the lines (`rRanksPast`,
+  filled by the gradient `rRanksTail`, whose two ends follow the year shown), so nothing is redrawn as the years
+  play. **Pointing at a line draws that one whole**, at any year, over the rest (a second path, `data-lit`, outside
+  the mask). When every region has a row (Area: Capitals, or a short list) the lines are few and stay whole, with no
+  mask. The key under the title says which: "each traced back, fainter with the years · point at a line for its
+  whole path", or "each traced back · heavier name: a capital city".
 - The lines are drawn **only as far as the year on screen** (a clip): a dot rides each line's end, and beside it the
   place, the name and the figure (a capital's name heavier, the leader's figure heavier). Played, the end runs along
   the line to the next year over the move; lines of regions that leave the top N fade as the newcomers' fade in.
@@ -471,8 +496,8 @@ and `rTipHtml`'s optional chip colour. Removed with the last placeholders: `rCom
 in every design; names are ink on a halo of the ground; every tooltip is the one box (`.cy-rtip`, or the bar race's
 ECharts tooltip dressed the same). A fall that rounds to nothing now reads "0%" in every tooltip, as it already did
 beside the marks (`ctx.figure` follows `rFig`). Not changed: the Swarm's fixed scale still leaves its left end empty
-in years with no falls, and its densest lanes still overlap on the 200 list; State panels still shows few rows for
-the eastern states.
+in years with no falls; State panels still shows few rows for the eastern states. (The Swarm's overlaps and the Rank
+lines' tangle, left open here, were fixed the same day: see "No two dots overlap" and "The past steps back".)
 
 ## In the presentation builder
 
@@ -528,7 +553,7 @@ Capitals race: the drawn order in every year of nine settings, each name on its 
 look, the glide and `SPEEDS`. State panels and Swarm, each for the 100 and the 200 list, houses and units, total and
 yearly, every year: each tile's leaders in order with the right "+n more", one scale, the broken-bar rule, zero
 lines, nothing over anything or outside its tile; one dot per region with a figure, at its figure on the scale, in
-its state's colour and lane, sized by its people, clear of the others unless the lane has no free spot, the margins,
+its state's colour, sized by its people, clear of every other dot and inside the chart, beyond its lane only when the lane is full at its figure, the margins,
 the median, the names. Also: both grounds, six filters each, blanks fading out and back, the dropdown as a person
 gets it, switching designs, the measured move and hold at each speed and the easing, a tooltip tried on every mark,
 Present at 1920 x 1080 and the OS shade. `_mc-regions/probe-capitals-order.mjs` lists the years the capitals race
@@ -796,3 +821,16 @@ by side.
   scratch/_mc-regions/check-phase2.mjs` (170; the dropdown's six designs, `?design=ranks|heat` moved to the phase 3
   check, a tooltip's "0%"), `node scratch/_mc-regions/check-regions.mjs` (75), `node scratch/_mc-check.mjs` (77),
   `node scratch/_mc-present-check.mjs` (22). pp-os: none of this is ported; see "What the port needs".
+- 2026-11-30, two fixes after phase 3 (Van: "fix the rank lines tangle and the swarm overlap"). **Swarm: no two dots
+  overlap.** A lane is where a state's cloud is centred, not a wall: a state's dots fill its own lane first, and a dot
+  with no free spot left there takes the nearest free spot beyond it, clear of every other dot and inside the chart;
+  the dots keep their full size on the lists as they open (1,156 overlapping pairs over the years of the 200 list
+  before, none now), and are drawn smaller only when a year has more swarm than chart. The lanes are worked out as
+  halves, and the outer halves of the top and bottom lanes count for 1.5. **Rank lines: the past steps back.** A line
+  is whole for the last 2 years, fades over the 4 before and is faint before those (a mask whose edge follows the
+  year); pointing at a line draws it whole; lines stay whole when every region has a row. Details in "No two dots
+  overlap" and "The past steps back" above. Checks: `node scratch/_mc-regions/check-phase2.mjs` (its Swarm judge now
+  asks for no overlapping pair in any year, every dot inside the chart, and a dot beyond its lane only when the lane
+  is full at its figure), `node scratch/_mc-regions/check-phase3.mjs` (the mask, its edge at each year, the whole
+  line under the pointer), and the rest as before; `node scratch/_mc-regions/probe-swarm-fit.mjs` lists dot sizes,
+  overlaps and timing for 22 settings. pp-os: none of this is ported; see "What the port needs".
