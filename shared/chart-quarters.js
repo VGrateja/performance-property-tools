@@ -33,6 +33,12 @@
      · The page's tooltip formatter still gets one param per series with its
        original value/data; at a quarter it gets only the series that have a
        value there, and axisValue names the quarter ('Jun qtr 2021').
+     · The axis says where the quarters are (Van, 2026-11-30: "add a indicator,
+       there's none so it's not obvious that there's quarter data"): a tall
+       tick at every year and a short one at every quarter, the short ones on a
+       second, line-less category axis drawn over the first. Zoomed in to 8
+       years or fewer (FINE_YEARS), the quarters are labelled (Mar, Jun, Sep)
+       and every point of a quarter series gets a dot; zoomed out, both go.
      · No quarter is added outside a series' own first and last year point
        (so before the first year or after the last one), and a
        chart whose quarter series carry no value inside its range is left
@@ -50,6 +56,9 @@
   try { q0 = new URLSearchParams(location.search); } catch (e) { /* no location */ }
   var OFF = !!(q0 && (q0.get('exportMode') === '1' || q0.get('embed') === '1'));
   var QN = ['Mar', 'Jun', 'Sep', 'Dec'];
+  var QTICK_ID = 'pp-q-ticks', ZOOM_ID = 'pp-zoom';
+  /* zoomed in to this many years or fewer, the quarters get labels and dots */
+  var FINE_YEARS = 8;
 
   function arr(v) { return v == null ? [] : (Array.isArray(v) ? v : [v]); }
   function num(v) { return v != null && v !== '' && v !== '-' && typeof v !== 'object' && isFinite(+v); }
@@ -143,20 +152,17 @@
       if (typeof fmt === 'string') return fmt.replace(/\{value\}/g, val);
       return val;
     };
+    /* ticks: a tall one at every year (a page's numeric tick interval kept),
+       shown even where the page hid its ticks -- with the short quarter ticks
+       below they are the sign that the axis has quarters */
     var tk = Object.assign({}, ax.axisTick || {}), tiv = tk.interval;
-    var tickOnYears = !onBand || !!tk.alignWithLabel;
+    var yearTick = tk.length || 6;
+    tk.show = true;
+    tk.length = yearTick;
     tk.interval = function (idx0, val) {
-      var idx = catIndex[val];
-      if (idx == null) return false;
-      if (tickOnYears) {
-        var yi = yearOrd[idx]; if (yi == null) return false;
-        if (typeof tiv === 'number') return yi % (tiv + 1) === 0;
-        return showYear(yi);
-      }
-      if (idx % 4) return false;               /* the old band edges */
-      var b = idx / 4;
-      if (typeof tiv === 'number') return b % (tiv + 1) === 0;
-      return true;
+      var yi = ordOf(val);
+      if (yi == null) return false;
+      return typeof tiv === 'number' ? yi % (tiv + 1) === 0 : true;
     };
     var nax = Object.assign({}, ax, { data: cats, boundaryGap: false, axisLabel: al, axisTick: tk });
     if (ax.splitLine && ax.splitLine.show) {
@@ -172,6 +178,30 @@
       newXs.push({ type: 'value', min: 0, max: M - 1, show: false, gridIndex: ax.gridIndex || 0,
         axisPointer: { type: 'none' }, splitLine: { show: false } });
     }
+
+    /* the short quarter ticks, and (zoomed in) the quarter labels: a second
+       category axis over the same categories, at the same place, with no line
+       of its own. chart-zoom's dataZoom covers every x axis, so it zooms with
+       the first. Its ticks take the year ticks' colour (ECharts draws a tick
+       in the axis line's colour unless told otherwise). */
+    function isQ(val) { var k = catIndex[val]; return k != null && qAt[k] != null; }
+    var line = (ax.axisLine && ax.axisLine.lineStyle) || {};
+    var tickStyle = Object.assign({}, line.color ? { color: line.color } : {}, tk.lineStyle || {});
+    var qti = newXs.length;
+    newXs.push({
+      id: QTICK_ID, type: 'category', data: cats, boundaryGap: false, gridIndex: ax.gridIndex || 0,
+      /* ECharts puts a second x axis in a grid at the top unless told otherwise */
+      position: ax.position || 'bottom', offset: ax.offset, inverse: ax.inverse, silent: true, triggerEvent: false,
+      axisLine: { show: false }, splitLine: { show: false }, splitArea: { show: false }, axisPointer: { show: false },
+      axisTick: { show: true, inside: !!tk.inside, length: Math.max(2, Math.round(yearTick / 2)), lineStyle: tickStyle,
+        interval: function (i, val) { return isQ(val); } },
+      axisLabel: {
+        show: false, hideOverlap: false, interval: function (i, val) { return isQ(val); },
+        formatter: function (val) { var k = catIndex[val], yq = k == null ? null : qAt[k]; return yq ? QN[yq[1] - 1] : ''; },
+        rotate: al.rotate, margin: al.margin, fontFamily: al.fontFamily,
+        fontSize: Math.max(8, (al.fontSize || 12) - 1), color: typeof al.color === 'string' ? al.color : '#6E7079', opacity: 0.75
+      }
+    });
 
     function remapX(x) {
       if (typeof x === 'number') return yearPos[x] != null ? yearPos[x] : x;
@@ -200,12 +230,14 @@
 
     /* per-series position → original item, for the tooltip */
     var meta = {};
+    /* the zoom state the quarter dots and labels follow (syncFine) */
+    var st = { fine: false, qti: qti, M: M, qsers: [] };
+    if (ch) ch.__ppQ = st;
     var newSers = sers.map(function (S, si) {
       if (mine.indexOf(si) < 0) return S;
       var t = S.type || 'line', isBar = t === 'bar';
       var qm = isBar ? null : spec.series[S.name];
       var items = [], data = [];
-      var shows = S.showSymbol !== false && S.symbol !== 'none';
       var labels = S.label && S.label.show;
       function push(pos, it, yi) {
         var v = itemVal(it);
@@ -225,7 +257,6 @@
             if (!num(qv)) return;
             var pos = yearPos[k] - 3 + j;
             var d = { value: [pos, +qv] };
-            if (shows) d.symbol = 'none';
             if (labels) d.label = { show: false };
             items.push({ pos: pos, item: +qv, yi: null, q: yq, v: +qv });
             data.push(d);
@@ -235,6 +266,18 @@
       }
       meta[si] = items;
       var o = Object.assign({}, S, { data: data });
+      if (qm) {
+        /* a quarter point has no dot until the chart is zoomed in (syncFine),
+           so the default view keeps the page's own symbols at the years */
+        var size0 = S.symbolSize;
+        o.symbolSize = function (val, params) {
+          var pos = Array.isArray(val) ? val[0] : null;
+          if (pos != null && qAt[pos] != null && !st.fine) return 0;
+          if (typeof size0 === 'function') return size0(Array.isArray(val) ? val[1] : val, params);
+          return size0 != null ? size0 : 4;
+        };
+        st.qsers.push({ si: si, show: S.showSymbol !== false, all: S.showAllSymbol, none: S.symbol === 'none' });
+      }
       if (isBar) {
         o.xAxisIndex = vxi;
         o.clip = true;
@@ -360,6 +403,35 @@
     return out;
   }
 
+  /* ── zoomed in: quarter labels and dots ─────────────────────────────────── */
+  /* After a zoom, and after every quartered setOption (a page can redraw a
+     zoomed chart): FINE_YEARS or fewer on screen → the quarter axis shows its
+     labels and the quarter series a dot at every point; otherwise both go back
+     to how the page drew them. A partial setOption, matched by the quarter
+     axis's id and by series index, so nothing else moves. */
+  function syncFine(ch) {
+    var st = ch && ch.__ppQ;
+    if (!st) return;
+    var fine = false;
+    try {
+      var dz = arr(ch.getOption().dataZoom).filter(function (d) { return d && d.id === ZOOM_ID; })[0];
+      if (dz) {
+        var span = ((dz.end == null ? 100 : +dz.end) - (dz.start == null ? 0 : +dz.start)) / 100 * (st.M - 1);
+        fine = span / 4 <= FINE_YEARS;
+      }
+    } catch (e) { return; }
+    if (fine === st.fine) return;
+    st.fine = fine;
+    var sers = [];
+    st.qsers.forEach(function (q) {
+      while (sers.length < q.si) sers.push({});
+      var o = fine ? { showSymbol: true, showAllSymbol: true } : { showSymbol: q.show, showAllSymbol: q.all == null ? 'auto' : q.all };
+      if (q.none) o.symbol = fine ? 'circle' : 'none';
+      sers.push(o);
+    });
+    try { ch.setOption({ xAxis: [{ id: QTICK_ID, axisLabel: { show: fine } }], series: sers }); } catch (e) { /* disposed */ }
+  }
+
   /* ── the init wrapper ───────────────────────────────────────────────────── */
   function install() {
     if (!window.echarts || window.echarts.__ppQuartersWrapped) return !!(window.echarts && window.echarts.__ppQuartersWrapped);
@@ -371,11 +443,17 @@
         var so = ch.setOption;
         ch.setOption = function (opt, a1) {
           if (opt && typeof opt === 'object' && (a1 === true || (a1 && a1.notMerge))) ch.__ppQBand = false;
+          var quartered = false;
           if (opt && typeof opt === 'object' && 'ppQuarters' in opt) {
             if (!opt.ppQuarters) delete opt.ppQuarters;
-            else try { expand(opt, ch); } catch (err) { delete opt.ppQuarters; if (window.console) console.warn('[chart-quarters]', err); }
+            else try { ch.__ppQ = null; expand(opt, ch); quartered = !!ch.__ppQ; } catch (err) { delete opt.ppQuarters; if (window.console) console.warn('[chart-quarters]', err); }
           }
-          return so.apply(this, arguments);
+          var r = so.apply(this, arguments);
+          if (quartered) {
+            if (!ch.__ppQOn) { ch.__ppQOn = true; ch.on('datazoom', function () { syncFine(ch); }); }
+            syncFine(ch);
+          }
+          return r;
         };
       } catch (e) { /* leave the instance untouched */ }
       return ch;

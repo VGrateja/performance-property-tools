@@ -17,6 +17,11 @@ List the charts that cannot have quarters and why.
 - **Bars stay yearly** (four times the bars reads as clutter). Lines with no quarter data keep their year points only
   and stay joined.
 - **Tooltip** names the quarter: "Jun qtr 2021"; at a quarter it lists only the series that have a value there.
+- **The axis shows the quarters are there** (Van, 2026-11-30: "add a indicator, there's none so it's not obvious
+  that there's quarter data"; he chose axis marks over a corner badge): a tall tick at every year and a short tick at
+  every quarter, always. Zoomed in to 8 years or fewer, the quarters are labelled (Mar, Jun, Sep, between the years)
+  and every point of a quarter series gets a dot; zoomed back out, labels and dots go. Year-only lines get no dots, so
+  the dots also show which lines have quarters. On bar charts the year ticks move from the band edges to the years.
 - **PDFs stay yearly**: off with `exportMode=1` / `embed=1` (a printed chart cannot zoom), so the monthly report PDFs and
   the B/S Library capture frames are unchanged.
 
@@ -63,11 +68,15 @@ edge bars keep their half-band of room. Helpers: `PPQuarters.fromMonthly(rows, '
 ## For the port
 
 pp-os charts are React/ECharts components; port the rule, not the wrapper: give the yearly x axis the quarter
-categories, plot quarter points only for the series listed above, keep bars yearly, keep year label/tick positions,
-and skip it in print/PDF renders. The quarter maps are cheap to build from the same raw rows (cash rate M, iron ore M,
+categories, plot quarter points only for the series listed above, keep bars yearly, keep year label positions, tick
+every year tall and every quarter short, label the quarters and dot the quarter series when zoomed in to 8 years or
+fewer, and skip it in print/PDF renders. The quarter maps are cheap to build from the same raw rows (cash rate M, iron ore M,
 CCI M, BPI Q, workDone Q).
 
 ## Changelog
 
-- 2026-11-30 — Quarter points added to the yearly charts listed under Built (hub, uncommitted). New
+- 2026-11-30 — Quarter points added to the yearly charts listed under Built (hub 2f77156). New
   `shared/chart-quarters.js`; `chart-zoom.js` snaps a drag on a padded bar axis to whole years.
+- 2026-11-30 — Quarter marks on the axis: tall year ticks, short quarter ticks (a second, line-less category axis,
+  id `pp-q-ticks`, at the year axis's position); zoomed to 8 years or fewer, quarter labels and dots on the quarter
+  series (`syncFine`, a partial setOption on each zoom).
