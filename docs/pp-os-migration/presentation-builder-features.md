@@ -42,8 +42,15 @@ Lining figures for Playfair Display (2026-11-24): pp-os needs the same twelve fo
 same `"PP Lining Figures", "Playfair Display"` stack wherever Presentations sets a Playfair font.
 `font-variant-numeric: lining-nums` alone is not enough if pp-os rasterises slides on a canvas.
 
+## Quarter points (2026-11-30)
+
+`shared/chart-quarters.js` is loaded after `chart-zoom.js`, so a report module whose data carries quarter maps draws
+them (National p22/p23/p27 once PUBLISH rewrites the National snapshot, whose adapter now emits `data.quarters`). The
+other chart slides read yearly snapshots and stay yearly for now. See `chart-quarters.md`.
+
 ## Changelog
 
+- 2026-11-30 — `chart-quarters.js` loaded (quarter points inside yearly charts, seen on zoom).
 - 2026-10-26 — Source Serif 4, parallelogram + slant, image corner radius (for the Wholesale
   October 2026 Refresh deck).
 - 2026-10-27 — Links between slides (text + shapes), permanent slide ids with a once-per-deck

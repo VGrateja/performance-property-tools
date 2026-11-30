@@ -15,6 +15,8 @@
     const D = data.yieldVsCashUnit;
     const chart = echarts.init(el, null, { renderer: 'svg' });
     chart.setOption({
+      /* quarter-end cash rate between the years (shared/chart-quarters.js) */
+      ppQuarters: D.cashQ ? { series: { 'Cash Rate': D.cashQ } } : null,
       animation: false,
       grid: { top: 30, right: 60, bottom: 55, left: 65 },
       tooltip: tooltipBase({

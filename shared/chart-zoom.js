@@ -214,6 +214,8 @@
         if (x0.type !== 'time' && Array.isArray(x0.data)) {
           var n = x0.data.length;
           lo = Math.max(0, Math.round(lo)); hi = Math.min(n - 1, Math.round(hi));
+          /* a yearly bar axis that chart-quarters padded: snap to whole-year bands */
+          if (ch.__ppQBand) { lo = Math.floor(lo / 4) * 4; hi = Math.min(n - 1, Math.ceil(hi / 4) * 4); }
           if (hi - lo < 1) { lo = Math.max(0, lo - 1); hi = Math.min(n - 1, hi + 1); }
           if (hi <= lo) return;
         }

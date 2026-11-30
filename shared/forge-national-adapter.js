@@ -231,6 +231,25 @@
       data.capitalCities = share(capSum);
     }
 
+    // ── quarter points inside yearly charts (shared/chart-quarters.js) ──
+    // { field: { 'YYYY-Qn': v } }, in the same measure as each year point:
+    //   cashRate   the year point is December's rate → each quarter-end month's rate
+    //   workDone*  the year point is the Oct-Dec quarter ×1000 → each quarter ×1000
+    const quarters = {};
+    const cashQ = {};
+    for (const r of rdpNat) {
+      if (r.metric !== 'cash_rate' || r.freq !== 'M' || r.value == null) continue;
+      const y = +String(r.period).slice(0, 4), m = +String(r.period).slice(5, 7);
+      if (m % 3 === 0) cashQ[y + '-Q' + (m / 3)] = Number(r.value);
+    }
+    if (Object.keys(cashQ).length) quarters.cashRate = cashQ;
+    if (natOnly.workDone) {
+      const wd = natOnly.workDone, qOf = (arr) => { const o = {}; (wd.periods || []).forEach((p, i) => { const y = +String(p).slice(0, 4), m = +String(p).slice(5, 7); if (arr && arr[i] != null && m) o[y + '-Q' + Math.ceil(m / 3)] = arr[i] * 1000; }); return o; };
+      quarters.workDonePrivate = qOf(wd.private);
+      quarters.workDonePublic = qOf(wd.public);
+    }
+    data.quarters = quarters;
+
     return { _meta: { source: 'forge_national', generated: (natOnly.meta && natOnly.meta.updatedAt) || null }, data };
   }
   root.ForgeNationalAdapter = { assemble: assemble };

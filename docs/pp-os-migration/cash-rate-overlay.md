@@ -44,6 +44,13 @@ number.
 
 The Commercial report has no median price chart.
 
+## Quarter points (2026-11-30)
+
+The rate line now carries the quarter-end rates (Mar, Jun, Sep) between the year points, from the `freq='M'` rows, so a
+drag-zoom shows the moves inside each year; the December point is the year point, unchanged. Built on OR p3 and Yield v
+Cash House/Unit, National p2/p3/p4 (+ p22, p27), B/S Median Price, House v Unit and Year on Year. Not yet on OR p4 (its
+line is merged in after the module draws) or the Presentation builder (yearly snapshot data). See `chart-quarters.md`.
+
 ## For the port
 
 - Copy the rule, not the hub's wrappers: in pp-os the overlay belongs in the shared chart builders once, with the
@@ -53,5 +60,6 @@ The Commercial report has no median price chart.
 
 ## Changelog
 
+- 2026-11-30 — Quarter-end cash rates between the years on the built charts (see "Quarter points"; `chart-quarters.md`).
 - 2026-11-09 — RBA cash rate line added to every hub median price chart (research reports, National report, B/S
   Median Price and House v Unit slides, Presentation builder modules, Market Compare).

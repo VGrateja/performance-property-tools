@@ -6,7 +6,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700;900&family=Ubuntu:wght@300;400;500;700&family=Carlito:wght@400;700&family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet" />
 <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js" integrity="sha384-o5uz97et3bErHvpKfD4Jz4n0JfhJDWABFuF4NP+iEEDxE1VwMWJ19QGR0lqFZnr6" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<script src="../shared/chart-zoom.js?v=158281b3"></script>   <!-- drag a date range on a time-series chart to zoom (SQM-style); off in exportMode/embed -->
+<script src="../shared/chart-zoom.js?v=835bb4ae"></script>   <!-- drag a date range on a time-series chart to zoom (SQM-style); off in exportMode/embed -->
+<script src="../shared/chart-quarters.js?v=3e77929e"></script>   <!-- quarter points between the years of a yearly chart, seen on zoom; off in exportMode/embed -->
 <!-- html2canvas + jsPDF for the Download PDF feature. Same CDN
      versions used by Property Clock and Runway v Demand so the
      three tools share a known-good combo. -->
@@ -5267,13 +5268,32 @@ const PP_FORCE_FRESH = (function () {
    retired 2026-07-30 along with the feed leg itself; the fallback is now the
    Forge-derived snapshot (see liveDataFetch), so there is nothing left for the
    parameter to select. An unknown ?src value is simply ignored. */
+/* Monthly rows behind the quarter points (shared/chart-quarters.js) — the mart
+   carries these series only yearly. Small reads (≈450 rows each); a failure
+   just leaves the charts yearly. [[YYYY-MM-DD, value], …] */
+async function forgeMonthlyRows(metric, source, region) {
+  try {
+    const { data, error } = await window.sb.from('rdp_raw_series').select('period,value')
+      .eq('metric', metric).eq('source', source).eq('region_slug', region).eq('freq', 'M').order('period').limit(1000);
+    if (error) throw error;
+    return (data || []).map(r => [r.period, Number(r.value)]);
+  } catch (e) { console.warn('[forge] monthly', metric, (e && e.message) || e); return null; }
+}
 async function forgeClusterJson(slug) {
   if (!window.sb || !window.ForgeReportAdapter) { console.warn('[forge] supabase client / adapter not loaded'); return null; }
   try {
-    const { data, error } = await window.sb.from('rdp_report_feed').select('payload').eq('region_slug', slug).maybeSingle();
+    const [res, qCash, qIron] = await Promise.all([
+      window.sb.from('rdp_report_feed').select('payload').eq('region_slug', slug).maybeSingle(),
+      forgeMonthlyRows('cash_rate', 'rba', 'australia'),
+      slug === 'perth' ? forgeMonthlyRows('iron_ore_price', 'imf', 'global') : null,
+    ]);
+    const { data, error } = res;
     if (error) throw error;
     if (!data || !data.payload) { console.warn('[forge] no mart row for', slug); return null; }
-    return { _meta: { source: 'forge', slug: slug }, regions: { [slug]: window.ForgeReportAdapter.forgeRegionToFeed(data.payload, slug) } };
+    const feed = window.ForgeReportAdapter.forgeRegionToFeed(data.payload, slug);
+    if (qCash && qCash.length) feed.monthlyCashRate = qCash;
+    if (qIron && qIron.length) feed.monthlyIronOre = qIron;
+    return { _meta: { source: 'forge', slug: slug }, regions: { [slug]: feed } };
   } catch (e) { console.warn('[forge] mart fetch failed for', slug, (e && e.message) || e); return null; }
 }
 
@@ -5412,6 +5432,16 @@ function liveRoundTo(n, dp) {
 const livePct = (v, dp) => v == null ? null : Number(v) * 100;
 const liveInt = (v)     => v == null ? null : Number(v);
 const liveDiv = (v, by, dp) => v == null ? null : Number(v) / by;
+/* Quarter points for a yearly chart (shared/chart-quarters.js): monthly rows →
+   { 'YYYY-Qn': v } in the same measure as the year point ('end' = the
+   quarter-end month, 'mean' = the 12 months to the quarter end), then mapped
+   like the year values. null when there is nothing (the chart stays yearly). */
+function liveQuarters(rows, how, fn) {
+  if (!rows || !rows.length || !window.PPQuarters) return null;
+  const m = window.PPQuarters.fromMonthly(rows, how), out = {};
+  Object.keys(m).forEach(k => { const v = fn(m[k]); if (v != null && isFinite(v)) out[k] = v; });
+  return Object.keys(out).length ? out : null;
+}
 
 /* Display formatters. Sheet stores percentages as decimals (0.04 = 4%);
    liveFmtPct multiplies by 100 before formatting.
@@ -5674,7 +5704,9 @@ function mapLiveToRegion(raw, slug, peerRaw) {
       const v = (raw.cashRate || [])[(raw.year || []).indexOf(y)];
       return (v === '' || v == null || isNaN(Number(v))) ? null : Number(v) * 100;
     });
-    if (years.length) out.medianPrice = { years, house, unit, cashRate };
+    /* quarter-end cash rate between the years (the year point is December's) */
+    const cashQ = liveQuarters(raw.monthlyCashRate, 'end', v => v * 100);
+    if (years.length) out.medianPrice = { years, house, unit, cashRate, cashQ };
   }
 
   /* At-a-Glance top tiles (page 1, top row). Sparklines use percent-form
@@ -5951,6 +5983,7 @@ function mapLiveToRegion(raw, slug, peerRaw) {
           cashRate:     a.cols[1].map(v => livePct(v, 2)),
           variableRate: a.cols[2].map(v => livePct(v, 2)),
           housePrice:   a.cols[3].map(liveInt),
+          cashQ:        liveQuarters(raw.monthlyCashRate, 'end', v => livePct(v, 2)),
         };
       }
     }
@@ -5970,6 +6003,7 @@ function mapLiveToRegion(raw, slug, peerRaw) {
           cashRate:     a.cols[1].map(v => livePct(v, 2)),
           variableRate: a.cols[2].map(v => livePct(v, 2)),
           unitPrice:    a.cols[3].map(liveInt),
+          cashQ:        liveQuarters(raw.monthlyCashRate, 'end', v => livePct(v, 2)),
         };
       }
     }
@@ -6406,6 +6440,9 @@ function mapLiveToRegion(raw, slug, peerRaw) {
         years:       a.years,
         medianHouse: a.cols[0].map(liveInt),
         ironOre:     a.cols[1].map(v => v == null ? null : liveRoundTo(Number(v), 0)),
+        /* the year point is the calendar-year mean of the IMF monthly price, so
+           each quarter is the mean of the 12 months to its end */
+        ironOreQ:    liveQuarters(raw.monthlyIronOre, 'mean', v => liveRoundTo(v, 0)),
       };
     }
   }
@@ -6869,6 +6906,7 @@ async function liveBoot() {
     REGIONS[slug].priceHouse = mapped.medianPrice.house;
     REGIONS[slug].priceUnit  = mapped.medianPrice.unit;
     REGIONS[slug].priceCashRate = mapped.medianPrice.cashRate;
+    REGIONS[slug].priceCashQ = mapped.medianPrice.cashQ || null;
   }
   if (mapped.stockVsDom) {
     REGIONS[slug].stockYears = mapped.stockVsDom.years;
@@ -7430,6 +7468,8 @@ function renderMedianPrice() {
   const mpCash  = (R().priceCashRate || []).slice(_mpFrom);
   const chart = echarts.init(el, null, { renderer: 'svg' });
   chart.setOption({
+    /* quarter-end cash rate between the years — shown on zoom (chart-quarters.js) */
+    ppQuarters: R().priceCashQ ? { series: { [CASH_RATE_NAME]: R().priceCashQ } } : null,
     animation: false,
     /* Tight margins so the plot fills almost the full white panel —
        just enough room for the legend at top (crisis badges now sit

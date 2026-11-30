@@ -18,7 +18,8 @@
      from rdp_report_feed via shared/forge-report-adapter.js (NOT the Apps-Script
      cache). Load order: engine → adapter → theme → helpers → chart modules. -->
 <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js" defer integrity="sha384-o5uz97et3bErHvpKfD4Jz4n0JfhJDWABFuF4NP+iEEDxE1VwMWJ19QGR0lqFZnr6" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<script src="../shared/chart-zoom.js?v=158281b3" defer></script>   <!-- drag a date range on a time-series chart to zoom (SQM-style); off in exportMode/embed -->
+<script src="../shared/chart-zoom.js?v=835bb4ae" defer></script>   <!-- drag a date range on a time-series chart to zoom (SQM-style); off in exportMode/embed -->
+<script src="../shared/chart-quarters.js?v=3e77929e" defer></script>   <!-- quarter points between the years of a yearly chart, seen on zoom; off in exportMode/embed -->
 <script src="../shared/present-charts.js?v=1ca69469" defer></script>
 <script src="../shared/forge-report-adapter.js?v=32336ad1" defer></script>
 <script src="../shared/forge-report-starts.js?v=2b5f48e0" defer></script>
@@ -2348,11 +2349,12 @@ async function renderHouseUnit(host, slug){
   await whenChartsReady();
   if(!window.echarts||!window.ForgeReportAdapter){ host.innerHTML='<div class="bss-chartload">Chart engine unavailable.</div>'; return; }
   if(!window.PP_BSS){ host.innerHTML='<div class="bss-chartload">Chart definitions unavailable.</div>'; return; }
-  const [payload,cash]=await Promise.all([getFeed(slug),getCashRateA()]);
+  const [payload,cash,cashQ]=await Promise.all([getFeed(slug),getCashRateA(),getCashRateQ()]);
   if(!payload){ host.innerHTML='<div class="bss-chartload">No report data in Forge for this region yet.</div>'; return; }
   const option=await window.PP_BSS.option('house_unit',{slug:slug,mode:state.mode});
   if(!option){ host.innerHTML='<div class="bss-chartload">Not enough data for this chart.</div>'; return; }
   try{ _bssHouseUnitCash(option,cash); }catch(e){}
+  if(cashQ&&option.series&&option.series.some(s=>s&&s.name==='RBA cash rate')) option.ppQuarters={ series:{ 'RBA cash rate':cashQ } };   /* quarter-end rates between the years, seen on zoom */
   _drawEChart(host, option);
 }
 /* RBA cash rate on House v Unit (2026-11-09) — layered on HERE, after the
@@ -2374,7 +2376,8 @@ function _bssHouseUnitCash(option, cash){
   const axis={ type:'value', position:'right', offset:46, min:0, max:max, interval:2, name:'Interest rate', nameLocation:'middle', nameGap:34, nameRotate:-90,
     nameTextStyle:{color:'#444',fontSize:10,fontWeight:700}, axisLine:{show:true,lineStyle:{color:'#999'}}, axisLabel:{color:'#444',fontSize:9,formatter:v=>v+'%'}, splitLine:{show:false} };
   const tip=params=>{ const list=Array.isArray(params)?params:[params], rest=list.filter(p=>p.seriesName!==NAME);
-    return fmt(rest.length?rest:list)+list.filter(p=>p.seriesName===NAME).map(p=>'<br>'+p.marker+p.seriesName+': <b>'+(p.value==null?'—':Number(p.value).toFixed(2)+'%')+'</b>').join(''); };
+    /* at a quarter (chart-quarters.js) only the rate has a value: header + the rate line, not the $ row */
+    return (rest.length?fmt(rest):'<b>'+list[0].axisValue+'</b>')+list.filter(p=>p.seriesName===NAME).map(p=>'<br>'+p.marker+p.seriesName+': <b>'+(p.value==null?'—':Number(p.value).toFixed(2)+'%')+'</b>').join(''); };
   option.yAxis=option.yAxis.concat([axis]);
   option.series=option.series.concat([{ name:NAME, type:'line', yAxisIndex:option.yAxis.length-1, data:cr, showSymbol:false, lineStyle:{color:'#233AE7',width:2}, itemStyle:{color:'#233AE7'} }]);
   option.legend.data=option.legend.data.concat([{name:NAME,icon:'circle'}]);
@@ -2744,9 +2747,10 @@ async function getConsumerConf(){
       .eq('region_slug','australia').eq('metric','consumer_confidence').eq('freq','M').order('period');
     if(data&&data.length){
       const byYear={};
+      const months={};
       data.forEach(r=>{ const v=Number(r.value); if(!isFinite(v))return;
-        const y=+String(r.period).slice(0,4); (byYear[y]=byYear[y]||[]).push(v); });
-      if(Object.keys(byYear).length) out={ byYear:byYear };
+        const y=+String(r.period).slice(0,4); (byYear[y]=byYear[y]||[]).push(v); months[String(r.period).slice(0,7)]=v; });
+      if(Object.keys(byYear).length) out={ byYear:byYear, months:months };
     }
   }catch(e){}
   _ccCache=out||null; return _ccCache;
@@ -2769,13 +2773,19 @@ async function renderConsumerConf(host, slug){
   if(!D){ host.innerHTML='<div class="bss-chartload">Not enough median-price history for this chart.</div>'; return; }
   /* CCI annual means over the plotted years + the monthly mean for the average */
   const cci=D.years.map(y=>{ const a=C.byYear[y]; return a?Math.round(a.reduce((x,z)=>x+z,0)/a.length*100)/100:null; });
+  /* quarter points: the year point is the calendar-year mean, so each quarter is
+     the mean of the 12 months to its end, rounded the same way */
+  const cciQ={}; if(C.months){ const mk=Object.keys(C.months).sort(); mk.forEach(ym=>{ const y=+ym.slice(0,4), m=+ym.slice(5,7); if(m%3) return;
+    let sum=0; for(let k=0;k<12;k++){ const mm=m-k, key=(mm>0?y:y-1)+'-'+String(mm>0?mm:mm+12).padStart(2,'0'); if(C.months[key]==null){ sum=null; break; } sum+=C.months[key]; }
+    if(sum!=null) cciQ[y+'-Q'+(m/3)]=Math.round(sum/12*100)/100; }); }
+  const cciQIn=D.years.slice(1).reduce((a,y)=>a.concat([1,2,3].map(q=>cciQ[y+'-Q'+q]).filter(v=>v!=null)),[]);
   const flat=[]; D.years.forEach(y=>{ (C.byYear[y]||[]).forEach(v=>flat.push(v)); });
   const avg=flat.length?Math.round(flat.reduce((a,b)=>a+b,0)/flat.length*100)/100:null;
   const AVG_NAME='National CCI Average ('+(avg!=null?avg.toFixed(2):'—')+')';
   const money=v=>'$'+Number(v).toLocaleString();
   const pMax=Math.max.apply(null,D.h.concat(D.u));
   const step=[50000,100000,200000,250000,500000].find(s=>pMax/s<=10)||500000, pTop=Math.ceil(pMax/step)*step;
-  const cv=cci.filter(v=>v!=null).concat(avg!=null?[avg]:[]);
+  const cv=cci.filter(v=>v!=null).concat(avg!=null?[avg]:[]).concat(cciQIn);   /* the quarters sit inside the same whole-5s range */
   /* right axis rounded out to whole 5s — 95…105 on today's data, like the sample */
   const cLo=Math.floor(Math.min.apply(null,cv)/5)*5, cHi=Math.ceil(Math.max.apply(null,cv)/5)*5;
   const option={ backgroundColor:'transparent', animation:false,
@@ -2801,6 +2811,7 @@ async function renderConsumerConf(host, slug){
         lineStyle:{color:'#171B24',width:2.4}, itemStyle:{color:'#171B24'} },
       { name:AVG_NAME, type:'line', yAxisIndex:1, data:D.years.map(()=>avg), showSymbol:false,
         lineStyle:{color:'#E72347',width:2,type:'dashed'}, itemStyle:{color:'#E72347'} } ] };
+  if(cciQIn.length) option.ppQuarters={ series:{ 'National CCI':cciQ } };   /* rolling 12-month CCI at each quarter end, seen on zoom */
   _drawEChart(host, option);
   _bssSlideLines(host, [
     { text:'Source: Cotality (formerly Corelogic); PriceFinder; OECD, Consumer Confidence Index (CCI)',
@@ -3837,12 +3848,28 @@ async function getCashRateA(){
   }catch(e){ _cashP=null; return null; } })();
   return _cashP;
 }
+/* Quarter points for the cash-rate lines (shared/chart-quarters.js): the year
+   point is December's rate, so each quarter is its quarter-end month's rate from
+   the monthly rows, in the same % form. { 'YYYY-Qn': % } or null. */
+let _CASHQ=null,_cashQP=null;
+async function getCashRateQ(){
+  if(_CASHQ) return _CASHQ; if(_cashQP) return _cashQP;
+  _cashQP=(async()=>{ try{
+    const {data,error}=await window.sb.from('rdp_raw_series').select('period,value')
+      .eq('source','rba').eq('metric','cash_rate').eq('region_slug','australia').eq('freq','M').order('period').limit(1000);
+    if(error) throw error;
+    const q={}; (data||[]).forEach(r=>{ const v=r.value==null?NaN:Number(r.value), m=+String(r.period).slice(5,7);
+      if(isFinite(v)&&m%3===0) q[String(r.period).slice(0,4)+'-Q'+(m/3)]=+(v*100).toFixed(2); });
+    return (_CASHQ=Object.keys(q).length?q:null);
+  }catch(e){ _cashQP=null; return null; } })();
+  return _cashQP;
+}
 function mountMedianCombined(el,slug){ const host=el.querySelector('.bss-chart'); if(host) renderMedianCombined(host,slug); }
 async function renderMedianCombined(host,slug){
   host.innerHTML='<div class="bss-chartload">Loading chart…</div>';
   await whenChartsReady();
   if(!window.echarts||!window.ForgeReportAdapter){ host.innerHTML='<div class="bss-chartload">Chart engine unavailable.</div>'; return; }
-  const [payload,cash]=await Promise.all([getFeed(slug),getCashRateA()]);
+  const [payload,cash,cashQ]=await Promise.all([getFeed(slug),getCashRateA(),getCashRateQ()]);
   if(!payload){ host.innerHTML='<div class="bss-chartload">No report data in Forge for this region yet.</div>'; return; }
   let years=[],h=[],u=[];
   try{ const raw=window.ForgeReportAdapter.forgeRegionToFeed(payload,slug);
@@ -3887,6 +3914,7 @@ async function renderMedianCombined(host,slug){
       ...(hasCash?[{ name:'RBA cash rate', type:'line', yAxisIndex:1, data:cr, showSymbol:false, z:1, lineStyle:{color:'#233AE7',width:2}, itemStyle:{color:'#233AE7'},
         tooltip:{ valueFormatter:v=>(v==null?'—':Number(v).toFixed(2)+'%') } }]:[]),
       { name:'Stagnation Period', type:'line', data:[], silent:true, itemStyle:{color:'#c9c9c9'}, lineStyle:{opacity:0} } ] };   /* legend-only proxy for the grey stagnation bands (markArea can't legend itself) */
+  if(hasCash&&cashQ) option.ppQuarters={ series:{ 'RBA cash rate':cashQ } };   /* quarter-end rates between the years, seen on zoom */
   _drawEChart(host, option);
 }
 /* ── Year on Year Price Movement (key yoy_price, 2026-11-09) — House (teal) +
@@ -3900,7 +3928,7 @@ async function renderYoYPrice(host,slug){
   host.innerHTML='<div class="bss-chartload">Loading chart…</div>';
   await whenChartsReady();
   if(!window.echarts||!window.ForgeReportAdapter){ host.innerHTML='<div class="bss-chartload">Chart engine unavailable.</div>'; return; }
-  const [payload,cash]=await Promise.all([getFeed(slug),getCashRateA()]);
+  const [payload,cash,cashQ]=await Promise.all([getFeed(slug),getCashRateA(),getCashRateQ()]);
   if(!payload){ host.innerHTML='<div class="bss-chartload">No report data in Forge for this region yet.</div>'; return; }
   const H={},U={};
   try{ const raw=window.ForgeReportAdapter.forgeRegionToFeed(payload,slug);
@@ -3927,6 +3955,7 @@ async function renderYoYPrice(host,slug){
         markLine:{ silent:true, symbol:'none', label:{show:false}, lineStyle:{color:'#777',width:1,type:'solid'}, data:[{yAxis:0}] } },   /* the 0% line */
       { name:UN, type:'line', data:uy, showSymbol:false, z:2, lineStyle:{color:'#171B24',width:2.6}, itemStyle:{color:'#171B24'} } ]
       .concat(hasCash?[{ name:CN, type:'line', yAxisIndex:1, data:cr, showSymbol:false, z:1, lineStyle:{color:'#233AE7',width:2}, itemStyle:{color:'#233AE7'} }]:[]) };
+  if(hasCash&&cashQ) option.ppQuarters={ series:{ [CN]:cashQ } };   /* quarter-end rates between the years, seen on zoom */
   _drawEChart(host, option);
 }
 /* Standard chrome for pages added in code after the decks were authored —

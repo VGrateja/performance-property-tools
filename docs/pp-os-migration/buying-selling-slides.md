@@ -27,8 +27,17 @@ rather than the market.
 
 A deck with a saved custom order (`payload.order`) shows a new key at the end of its order until someone moves it.
 
+## Quarter points (2026-11-30)
+
+Median Price, House v Unit and Year on Year Price Movement: the RBA cash rate line gets the quarter-end rates between the
+years (`getCashRateQ`, `freq='M'`). Consumer Confidence: the National CCI line gets the mean of the 12 months to each
+quarter end (the year point is the calendar-year mean, so the December quarter equals it); its right axis range takes the
+quarter values into the same whole-5s rule. Bars stay yearly. Seen on zoom; off in the `embed=1` frames the Presentation
+B/S Library captures. See `chart-quarters.md`.
+
 ## Changelog
 
+- 2026-11-30 — Quarter points on the cash-rate lines (Median Price, House v Unit, YoY) and the National CCI line.
 - 2026-11-11 — At-a-glance **Job Creation Index** card reads the live JSA `job_creation_index` first and falls back to the Data Dump `jci` per region (the rule `enrich-marts.mjs` already used). The `jci` copy stopped at Apr 2026 and carried three wrong IVI regions: Tamworth showed Gosford & Central Coast, Ipswich showed Toowoomba & South West QLD, Rockingham showed South West WA. Found by a leak scan of every chart source (all other shared series were national/state by design). pp-os: same change in `api/src/bss/rules.ts` (`read('jci')`).
 - 2026-10-13: Stock on Market v ADOM (`f11`) restored to the Demand section of the Full Report and the Summary deck.
 - 2026-11-04 — Vacancy Rate Projection slide: the People cell now draws the VR Projection tool's breakdown from payload.demand.v1 — Year 1 and Year 2 each list NI / IM (base interstate) / OM, plus a separate WF line in the 8 infrastructure-workforce markets. Before, the slide showed IM with the workforce folded in (e.g. Darwin IM −858 = −1,677 + 819) and no Year 2 lines. Totals and vacancy rates were already equal; all 37 markets checked to sum. pp-os mirror owed: bss-page-tables.tsx still shows the old cell. (Van)

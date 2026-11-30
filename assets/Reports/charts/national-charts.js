@@ -676,6 +676,8 @@
       { name: 'Inflation Rate', type: 'line', data: d.inflationRate || [], showSymbol: false, lineStyle: { width: 2, color: '#000' } },
       { name: 'Cash Rate', type: 'line', data: d.cashRate || [], showSymbol: false, lineStyle: { width: 2, color: '#f5a623' } },
     ];
+    /* quarter-end cash rate between the years (shared/chart-quarters.js) */
+    if (d.quarters && d.quarters.cashRate) o.ppQuarters = { series: { 'Cash Rate': d.quarters.cashRate } };
     return o;
   });
 
@@ -695,6 +697,8 @@
       { name: 'Private', type: 'line', data: sl(d.valueOfWorkDonePrivate || []), showSymbol: false, lineStyle: { width: 2, color: '#000' } },
       { name: 'Public', type: 'line', data: sl(d.valueOfWorkDonePublic || []), showSymbol: false, lineStyle: { width: 2, color: '#f5a623' } },
     ];
+    /* the other three quarters of each year (the year point is the Oct-Dec quarter) */
+    if (d.quarters && d.quarters.workDonePrivate) o.ppQuarters = { series: { Private: d.quarters.workDonePrivate, Public: d.quarters.workDonePublic } };
     return o;
   });
 
@@ -784,6 +788,7 @@
       { name: 'Govt Debt to GDP', type: 'line', data: sl(d.govtDebtToGdp || []), showSymbol: false, lineStyle: { width: 2, color: '#000' } },
       { name: 'Cash Rate', type: 'line', data: sl(d.cashRate || []), showSymbol: false, lineStyle: { width: 2, color: '#f5a623' } },
     ];
+    if (d.quarters && d.quarters.cashRate) o.ppQuarters = { series: { 'Cash Rate': d.quarters.cashRate } };
     return o;
   });
 

@@ -20,6 +20,8 @@
     if (!D) return; /* Perth-only data; safe-guard for other regions */
     const chart = echarts.init(el, null, { renderer: 'svg' });
     chart.setOption({
+      /* 12-month mean iron ore price at each quarter end (shared/chart-quarters.js) */
+      ppQuarters: D.ironOreQ ? { series: { 'Iron Ore': D.ironOreQ } } : null,
       animation: false,
       grid: { top: 30, right: 60, bottom: 55, left: 65 },
       tooltip: tooltipBase({

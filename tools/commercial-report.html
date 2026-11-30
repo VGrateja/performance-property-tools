@@ -1622,7 +1622,8 @@
 
 
 <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js" defer integrity="sha384-o5uz97et3bErHvpKfD4Jz4n0JfhJDWABFuF4NP+iEEDxE1VwMWJ19QGR0lqFZnr6" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<script src="../shared/chart-zoom.js?v=158281b3" defer></script>   <!-- drag a date range on a time-series chart to zoom (SQM-style); off in exportMode/embed -->
+<script src="../shared/chart-zoom.js?v=835bb4ae" defer></script>   <!-- drag a date range on a time-series chart to zoom (SQM-style); off in exportMode/embed -->
+<script src="../shared/chart-quarters.js?v=3e77929e" defer></script>   <!-- quarter points between the years of a yearly chart, seen on zoom; off in exportMode/embed -->
 <!-- Shared chart modules: this report's charts are defined ONCE in
      commercial-charts.js (PpaCharts.commercial.builders) and rendered both
      here (via _mountChart) and in the presentation tool. Load order: theme →
@@ -2139,11 +2140,42 @@ async function forgeCommercialFeed() {
   return window.ForgeCommercialAdapter.forgeCommercialToFeed(data.data);
 }
 
+/* Quarter points for p6 Building Price Indices (shared/chart-quarters.js). Each
+   year point is the calendar-year mean of the quarterly index × 10,000 (see
+   scripts/build-commercial-from-rdp.mjs), so each quarter is the mean of the
+   four quarters to it, scaled and rounded the same way. Canberra/Darwin have
+   Rawlinsons quarters only from 2025. A failure leaves p6 yearly. */
+const BPI_QUARTER_COLS = { adelaide: 'Adelaide', brisbane: 'Brisbane', darwin: 'Darwin', hobart: 'Hobart', canberra: 'Canberra' };
+let BPI_QUARTERS = null;
+async function loadBpiQuarters() {
+  try {
+    const rows = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await window.sb.from('rdp_raw_series').select('region_slug,source,period,value')
+        .eq('metric', 'building_price_index').eq('freq', 'Q').in('region_slug', Object.keys(BPI_QUARTER_COLS))
+        .order('region_slug').order('source').order('period').range(from, from + 999);
+      if (error) throw error;
+      rows.push(...(data || []));
+      if (!data || data.length < 1000) break;
+    }
+    if (!window.PPQuarters) return null;
+    const src = { canberra: 'rawlinsons', darwin: 'rawlinsons' }, out = {};
+    Object.keys(BPI_QUARTER_COLS).forEach(slug => {
+      const want = src[slug] || 'abs';
+      const m = window.PPQuarters.fromQuarterly(rows.filter(r => r.region_slug === slug && r.source === want).map(r => [r.period, Number(r.value)]), 'mean');
+      const q = {}; Object.keys(m).forEach(k => { q[k] = Math.round(m[k] * 10000 * 100) / 100; });
+      if (Object.keys(q).length) out[BPI_QUARTER_COLS[slug]] = q;
+    });
+    return Object.keys(out).length ? out : null;
+  } catch (e) { console.warn('[commercial-report] building price quarters:', (e && e.message) || e); return null; }
+}
+
 async function liveBoot() {
   try {
     let data = null, src = 'live';
     /* Forge: read the forge_commercial store + reshape it to the feed shape via
        the adapter. Falls through to the stored snapshot only if that fails. */
+    const bpiQ = window.sb ? loadBpiQuarters() : Promise.resolve(null);
     try { data = await forgeCommercialFeed(); if (data) src = 'forge'; }
     catch (e) { console.warn('[commercial-report] forge load failed, falling back:', e && e.message || e); }
     /* Supabase snapshot (fallback when Forge fails) — unless ?fresh=1, which
@@ -2157,6 +2189,7 @@ async function liveBoot() {
        so it could only have fired if Forge failed AND no snapshot existed. */
     if (!data) throw new Error('no data from Forge or the stored snapshot');
     REPORT_DATA = data;
+    BPI_QUARTERS = await bpiQ;
     renderAllCharts(REPORT_DATA);
     /* Load-speed readout (for measuring the cache win): time from page
        start to charts rendered, + snapshot vs live feed. */
@@ -2437,6 +2470,7 @@ function renderAllCharts(payload) {
     try {
       const build = CB[pg];
       const opt = build && build(tabs);
+      if (opt && pg === 'p6' && BPI_QUARTERS) opt.ppQuarters = { series: BPI_QUARTERS };   /* quarters between the years, seen on zoom */
       if (opt) _mountChart(pg, opt);
     } catch (e) { console.warn('[' + pg + ']', e); }
   });
