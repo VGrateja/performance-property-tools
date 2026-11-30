@@ -368,16 +368,28 @@ state key steps aside for the scale's own legend (`states: false`). The scale is
 | | falls, mild → deep | reads 0% | rises, mild → strong |
 |---|---|---|---|
 | token | `--dn1` `--dn2` `--dn3` `--dn4` | `--flat` | `--up1` `--up2` `--up3` `--up4` |
-| dark ground | red 600, 500, 400, 300: `#CA1637` `#E72347` `#ED5A75` `#F17E93` | brand Dark Gray `#63666A` | bright blue 700, 600, 500, 300: `#0083A3` `#00A3CC` `#00C4F5` `#70E2FF` |
-| light ground | red 300, 500, 700, 800: `#F17E93` `#E72347` `#A5122D` `#810E23` | brand Light Gray `#D9D9D6` | bright blue 500, 600, 700, 800: `#00C4F5` `#00A3CC` `#0083A3` `#00627A` |
+| reads as | amber, orange, red, deep red | grey | green, cyan, indigo, purple |
+| dark ground | yellow 200, yellow 600, red 400, red 600: `#FFD899` `#F59700` `#ED5A75` `#CA1637` | brand Dark Gray `#63666A` | green 400, bright blue 400, cobalt 400, purple 600: `#88C072` `#47DAFF` `#5A6BED` `#AB36AB` |
+| light ground | yellow 400, yellow 700, red 500, red 700: `#FFB947` `#E08A00` `#E72347` `#A5122D` | brand Light Gray `#D9D9D6` | green 500, bright blue 500, cobalt 400, purple 600: `#71B357` `#00C4F5` `#5A6BED` `#AB36AB` |
 
-Every colour is a step of the brand's tone ramps (the two greys are the brand's secondary greys); a stronger figure is
-the lighter mark on the dark ground and the darker one on the light ground. Red and bright blue are warm and cool
-opposites, the bright-blue ramp is the one nearest the brand's teal, and neither arm is ever a rainbow. Each arm
-passes the dataviz validator's ordinal checks on its own ground (`validate_palette.js "<four steps>" --mode <ground>
---surface <ground colour> --ordinal`: one hue, lightness in order, adjacent steps 0.06 apart or more, the faintest
-step 2:1 or more against the ground; measured 3.9:1 and 3.0:1 on dark, 2.1:1 and 2.6:1 on light). `--land` is the
-map's states (a wash of the ink).
+**Every class has a colour of its own (2026-12-01).** Until then each arm was one hue in four shades (red for falls,
+bright blue for rises), and Van found the shades "hard to differentiate": the nearest two sat 6.4 apart on the dark
+ground and 8.1 on the light (the dataviz validator's measure, OKLab distance × 100). Now a fall runs warm as it
+deepens (amber, orange, red, deep red) and a rise runs cool as it strengthens (green, cyan, indigo, purple), so warm
+or cool still says fall or rise and the colour itself says which class. Every colour is a step of the brand's tone
+ramps (the two greys are the brand's secondary greys). A map and a heatmap put any two classes side by side, so the
+sets were searched over all 36 pairs, not only neighbours (`node scratch/_mc-regions/scale-search.mjs`, a set scored
+by `node scratch/_mc-regions/scale-eval.mjs`, candidates photographed on the real page by `node
+scratch/_mc-regions/scale-try.mjs`): the nearest pair is now 13.3 on the dark ground (the two reds) and 12.7 on the
+light (amber and orange), both in the falls, which are few; the four rises, most of every picture, are 18 or more
+from each other. For red-green colour blindness the nearest pair is 7.0 and 6.1 (the validator's floor is 6 where
+something besides colour carries the figure: here the legend, the tooltip and the named leader and laggard). What
+was given up: an arm no longer runs light to dark in order, so the order of the classes is read from the legend.
+Tried and dropped: green, teal, cyan, indigo for the rises with purple for the deepest fall (the brand's eucalyptus
+sits too near its green and its grey, and three of the four read as blue); a rise arm that brightens from indigo to a
+pale mint (7.7 from the mild fall's amber); an ochre for the second fall on the light ground (muddy beside the
+orange); a lighter purple (400) for the strongest rise on the dark ground (13.9 from the red of a fall, where the
+600 is 18 or more from every fall). `--land` is the map's states (a wash of the ink).
 
 The stops are **fixed for the whole run** (worked out again only when a control changes the regions, the measure or
 the period), so a boom year looks like a boom year. Each arm has its own step, because falls are fewer and shallower
@@ -834,3 +846,11 @@ by side.
   is full at its figure), `node scratch/_mc-regions/check-phase3.mjs` (the mask, its edge at each year, the whole
   line under the pointer), and the rest as before; `node scratch/_mc-regions/probe-swarm-fit.mjs` lists dot sizes,
   overlaps and timing for 22 settings. pp-os: none of this is ported; see "What the port needs".
+- 2026-12-01, the growth scale (Van, on the Map and the Heatmap: "we're only using 2 color with different shade and
+  it's hard to differentiate them. Make it so in first glance you'll know right away which is which by using different
+  colors but wont lose how pleasing it is in the eyes"). **Every class of `rScale` now has a colour of its own**: falls
+  amber, orange, red, deep red; rises green, cyan, indigo, purple; grey at 0%. Only the eighteen tokens changed (nine a
+  ground), all brand ramp steps; the classes, the stops, the legend and both designs' code are as they were. The
+  nearest two colours are 13.3 apart on the dark ground and 12.7 on the light, from 6.4 and 8.1. Details in "Growth as
+  a colour" above. Checks: `node scratch/_mc-regions/check-phase3.mjs` (its list of the scale's colours), and the rest
+  as before. pp-os: none of this is ported; see "What the port needs".
