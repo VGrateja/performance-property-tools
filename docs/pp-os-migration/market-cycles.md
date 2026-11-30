@@ -80,13 +80,100 @@ from 2007, speed, the year row, "Who led each year") plus six dropdowns:
 | Market | All · Smooth · Workforce · Not typed | `market=smooth\|workforce\|untyped` |
 | Area | All · Capitals · Regional | `area=capitals\|regional` |
 | People | All sizes · 1M+ · 250k–1M · 100k–250k · 50k–100k · 25k–50k · Under 25k | `pop=1m\|250k\|100k\|50k\|25k\|small` |
-| Show | Top 10 (default) · Top 20 · All | `show=10\|20\|all` |
+| Show | Top 10 (default) · Top 20 · Top 50 · All | `show=10\|20\|50\|all` |
+| Design (right of the first row) | Bar race (default) · State panels · Swarm · Rank lines · Heatmap (the last four **to come**) | `design=bars\|states\|swarm\|ranks\|heat` |
 
-`mode`, `years`, `growth`, `type`, `speed`, `play`, `theme` and `embed` work as on the capitals view. Capitals keep
-their own colour as solid bars; every other region takes its state capital's colour half way to the ground (the name
-is always on the axis, so colour never works alone). The x-axis fits the bars on screen each year, because one
-mining-boom town would otherwise flatten every other year. Over 25 bars ("All") every second or later name is shown
-and the figures are dropped. Present from this tab shows it alone; the arrows still switch only falls and growth.
+`mode`, `years`, `growth`, `type`, `speed`, `play`, `theme` and `embed` work as on the capitals view. Every region
+wears its **state's** colour at full strength, a capital and a country town alike (below); the name is always beside
+the bar or in the tooltip, so colour never works alone. The x-axis fits the bars on screen each year, because one
+mining-boom town would otherwise flatten every other year. Present from this tab shows it alone; the arrows still
+switch only falls and growth.
+
+### State colours, pacing, Top 50 / All and the designs (2026-11-30)
+
+Saskia's asks from the 29 Nov research meeting, ahead of her client presentation on Thursday 3 Dec; Van: "make them
+look good, pleasing to eyes and something eye catching".
+
+**State colours** ("aligned with what people intuitively think of when they think of the states"; "Melbourne and
+Victoria need to be a different color … matching with the New South Wales coloring too much"; "make Tasmania like
+orange"). The eight tokens `--syd … --cbr` on `.cy` are now one colour per state, worn by its capital and by every
+region in it. They are page-wide, so **Rolling capital growth follows** (its bars and its "Who led each year" strip
+read the same tokens); the falls view uses `--c1 … --c5` and is unchanged.
+
+| State (token) | Dark ground `#171B24`: old → new | Light ground `#FFFFFF`: old → new |
+|---|---|---|
+| NSW (`--syd`) | `#98C6EB` blue (unchanged, celestial blue 300) | `#318DD8` (unchanged, 600) |
+| VIC (`--mel`) | `#00A3CC` → `#AB36AB` purple (purple 600) | `#00627A` → `#AB36AB` |
+| QLD (`--bne`) | `#CA1637` maroon (unchanged, red 600) | `#810E23` (unchanged, red 800) |
+| SA (`--adl`) | `#AB36AB` → `#3E7967` eucalyptus (500) | `#AB36AB` → `#5DAC96` (300) |
+| WA (`--per`) | `#88C072` green (unchanged, green 400) | `#4D7F39` (unchanged, 700) |
+| TAS (`--hba`) | `#3E7967` → `#F59700` orange (yellow 600) | `#5DAC96` → `#E08A00` (yellow 700) |
+| NT (`--drw`) | `#F59700` → `#00A3CC` bright blue (600) | `#E08A00` → `#00627A` (800) |
+| ACT (`--cbr`) | `#5A6BED` cobalt (unchanged, cobalt 400) | `#233AE7` (unchanged, 500) |
+
+They are the **same eight steps of the brand's tone ramps** the page used before (a chart colour must be a ramp step,
+`.claude/skills/performance-property-brand`), handed to different states: Victoria takes the purple Adelaide had,
+Tasmania the orange Darwin had, South Australia Hobart's eucalyptus, and the Northern Territory (four regions) the
+bright blue nearest Sydney's. Over all 28 pairs the dataviz palette validator gives colour-blind separation 8.4 and
+normal vision 15.5 on the dark ground, 8.0 and 15.6 on the light (where SA's and TAS's steps are 2.7:1 against white,
+as Hobart's and Darwin's were: every bar carries a name). A first build used eight hexes from outside the ramps
+(better all-pairs figures, off brand); it was replaced before it shipped. A region no longer fades to
+half strength (`rCol`; `mixHex` is gone): the half tint halved the separation between states. A **state key** sits at
+the right of the title: eight chips with the state codes (`#rStates`, static markup that reads the tokens), shared by
+every design, with one line under it from the design (`#rKey`).
+
+**Pacing** ("have it move really fast but then pause so you can actually see … pause when they're at their actual
+answer"). Regional growth only; the capitals race keeps `SPEEDS` and its linear glide. `R_PACE` (move / hold, ms):
+slow 900 / 1600, normal 600 / 1000, fast 350 / 600; easing `cubicOut`. `rPlay` is a timeout chain: show the next
+year (the design moves for `move`), wait `move + hold`, again. The last year holds too before the button turns back
+to Play. Pressed on a year already on screen, the first move starts at once; sent back to 2007 from the end, 2007 is
+held first. A new speed mid-run carries on from the year showing after one hold at the new speed. The slider and the
+year labels stay instant. `?speed=` is unchanged.
+
+**The bar race ("Design 1").** The page now ranks the regions itself each year and hands every bar its row (a place
+axis 1, 2, 3 …, each bar's data item keyed by region id, so ECharts moves a bar straight to its new row). Before
+this the order was left to ECharts' `realtimeSort`, which ranks by the length of the bar drawn: **a region with a
+fall sat among the rises of the same size, and a region with no figure could take a row** (visible on the 200 list
+in every year with falls; the check now tests the order in all 37 years). The rows are fixed for a draw at the most
+bars any year shows:
+
+| Bars | Layout |
+|---|---|
+| up to 26 (Top 10, Top 20) | one column, every name; bars 24px at most |
+| 27 to 52 (Top 50) | two columns of names, "Places 1 to 25" / "Places 26 to 50" above them, 9.5px names |
+| 53 to 110 (All on a 100 list) | one column of thin bars: 2px with a 1px gap at 100, place numbers 1 / 25 / 50 / 75 / 100 on the left |
+| over 110 (All on the 200 list) | two columns of 100 thin bars, the same scale in both |
+
+A capital is marked by an ink dot and a heavier name in ink; the leader by a heavier, slightly larger figure. On thin
+bars only the leader and the capitals are named, at the bar's end, where they fit (ECharts hides a label that would
+sit over another); the key line says so. Every row answers to the pointer, not just the bar: the tooltip names the
+region, its state, whether it is a capital, the figure, what the figure is and its place. Figures are in ink, never
+in a state colour; bar ends are rounded 4px at the data end; a hairline marks zero when there are falls. The one
+name too long for its room (St Georges Basin–Sanctuary Point) is set whole and a little smaller instead of cut
+short. The year is a single large, faint readout behind the plot (`#rYear`, restyled; "Aug" small above "2026") and
+steps up as it turns. The count ("Top 10 of 100 regions with figures") moved from the chart's top right corner to the
+right of "Who led each year", clear of the leader's label.
+
+**The Design dropdown and its registry.** `#rDesign` (`?design=`; anything unknown is the bar race) picks how the
+chart area is drawn. `drawRegions()` works out the regions, the years and the colours once and hands them to the
+design; `rShowFrame()` keeps the shared chrome (the year, the play line, the strip, the count) and calls the design
+for the year. Switching disposes the old design and keeps the year on screen.
+
+```js
+R_DESIGNS[key] = { label, needsShow, key, year, init(host, ctx), frame(ctx, quick), dispose() }
+ctx = { ids, frames, at, fills, total, tokens, pacing, show, regions, figure, measure }
+```
+
+`needsShow: false` switches the Show dropdown off with a title saying why; `key` (optional) is the line under the
+state key; `year: false` (optional) hides the large year, for a design with its own time axis. `init` runs on every `drawRegions()` (a
+control, the ground or Present changed), never per year; `frame(ctx, quick)` draws year `ctx.at`, at once when
+`quick`, otherwise over `ctx.pacing.move` ms with `cubicOut`; `dispose` empties the host. An ECharts design keeps its
+instance in `rChart` (the page resizes it and closes its tooltips). The full contract is the comment above
+`R_DESIGNS` in the page. Each design lives between `/* ── design: <key> ── */` and `/* ── end design: <key> ── */`;
+`bars` is built, and `states`, `swarm`, `ranks`, `heat` are placeholders that show their name and "Coming next" in
+the chart area (`rComingNext`, `soon: true`), **to come** in the next two phases. Until a design is built the dropdown
+leaves it out (and is hidden while only one is built) and `?design=<its key>` draws the bar race; `?designs=all` lists
+them all, for the build's own checks.
 
 **Data: `forge_cotality` / `cl_region_history`**, built by `node scripts/build-cl-region-history.mjs` (dry run writes
 `scratch/_mc-regions/cl_region_history.json`; `--write` stores it). `data.lists.top|mixed|all` (ids), `data.regions[id] =
@@ -160,6 +247,10 @@ go in at the full slide (`EMBED_KINDS` entries with `full: true`, 1280 x 720).
 - The page's arithmetic as a contracts module with tests: the chained index, the falls, the two growth rates.
 - Regional growth (when OS gets it): the `cl_region_history` row as one store key (copy from the hub, re-copied after
   each monthly rebuild, hub first) and the region frames (`rFramesFor`), with the half-year rounding of custom periods.
+- From 2026-11-30: the eight state colours (two sets, one per ground, as tokens; the capitals view takes them too), the
+  regional pacing (`R_PACE`, move then hold, `cubicOut`), the page's own ranking of the bars (do not port
+  `realtimeSort`: it misplaces falls), Top 50 / All, and the design registry with its `?design=` values, so the four
+  designs still to come port as one block each.
 
 ## Checks (hub, in `scratch/`)
 
@@ -168,6 +259,11 @@ go in at the full slide (`EMBED_KINDS` entries with `full: true`, 1280 x 720).
 the builder lists the two embeds and loads without an error.
 `_mc-regions/check-regions.mjs` drives Regional growth: the `cl_region_history` read is answered from the dry-run JSON by
 request interception, everything else is live; expected figures are worked out from that JSON and the analysis join.
+`_mc-regions/check-phase1.mjs` (2026-11-30, same harness in `p1-harness.mjs`) checks the state colours in both grounds,
+that no region is tinted, the state key, Top 50 and All on the 100 and 200 lists (the order of the bars in every year,
+the names, the tooltip for every row), the five `?design=` values and switching between them, the measured move and
+hold at each speed, the easing, Present, `?embed=1` and the OS shade. `_mc-regions/shots-phase1.mjs` and
+`shots-extra.mjs` take the pictures to judge by eye (`_mc-regions/shots-phase1/`).
 
 ## Not checked yet
 
@@ -355,3 +451,22 @@ request interception, everything else is live; expected figures are worked out f
   "CC(". The row was rebuilt and written on 2026-11-30 (about 690,000 characters, to 2026-08). The page reads an
   older row without `all` and shows "No region matches" instead of failing. Checks: `node scratch/_mc-regions/check-regions.mjs` (75, with 11
   on the 200 list).
+- 2026-11-30, phase 1 of three (Saskia, research meeting 29 Nov, for her client presentation on 3 Dec; Van: "make them
+  look good, pleasing to eyes and something eye catching"). **State colours**: the tokens `--syd … --cbr` are one colour
+  per state on each ground (NSW blue, VIC purple, QLD maroon, SA eucalyptus, WA green, TAS orange, NT bright blue, ACT
+  cobalt; the same eight brand ramp steps as before, handed to different states; table above); Rolling capital growth takes them too; a region no longer fades to half
+  strength; a state key of eight chips sits right of the title. **Pacing** (regional only): a quick `cubicOut` move then
+  a hold, slow 900 / 1600 ms, normal 600 / 1000, fast 350 / 600; the last year holds too. **Show** gains Top 50 (two
+  columns, every name) and All is thin bars a pixel apart (one column for 100, two for the 200 list) with the leader and
+  the capitals named and a tooltip on every row. **The bar race ranks the bars itself**: ECharts' `realtimeSort` had put
+  a region with a fall among the rises of the same size, and a blank could take a row. **Open, for Van:** the capitals
+  race still uses `realtimeSort` and was left alone in this phase; it has the same fault whenever a capital's figure is
+  a fall (houses, 9 years: 2019 draws Darwin's fall above Perth's small rise; units, 9 years: seven years from 2018 to
+  2024 are out of order; `node scratch/_mc-regions/probe-capitals-order.mjs` lists them).
+  **Design dropdown** (`?design=bars|states|swarm|ranks|heat`) over a small registry (`R_DESIGNS`, contract above); the
+  bar race is built; the other four are **to come** and stay out of the dropdown until they are (`?designs=all` shows them). Also: the year is one large faint readout
+  behind the plot, the count moved under the chart, a capital is a dot and a heavier name, the leader's figure is
+  heavier. Not committed. Checks: `node scratch/_mc-regions/check-phase1.mjs` (191), `node
+  scratch/_mc-regions/check-regions.mjs` (75; one line of its reader changed: the rows on screen are now added up over
+  every place axis, because the bar race can stand in two columns), `node scratch/_mc-check.mjs` (77), `node
+  scratch/_mc-present-check.mjs` (22). pp-os: none of this is ported; see "What the port needs".
