@@ -81,7 +81,7 @@ from 2007, speed, the year row, "Who led each year") plus six dropdowns:
 | Area | All · Capitals · Regional | `area=capitals\|regional` |
 | People | All sizes · 1M+ · 250k–1M · 100k–250k · 50k–100k · 25k–50k · Under 25k | `pop=1m\|250k\|100k\|50k\|25k\|small` |
 | Show | Top 10 (default) · Top 20 · Top 50 · All | `show=10\|20\|50\|all` |
-| Design (right of the first row) | Bar race (default) · State panels · Swarm · Rank lines · Heatmap (the last four **to come**) | `design=bars\|states\|swarm\|ranks\|heat` |
+| Design (right of the first row) | Bar race (default) · State panels · Swarm · Rank lines · Heatmap (the last two **to come**) | `design=bars\|states\|swarm\|ranks\|heat` |
 
 `mode`, `years`, `growth`, `type`, `speed`, `play`, `theme` and `embed` work as on the capitals view. Every region
 wears its **state's** colour at full strength, a capital and a country town alike (below); the name is always beside
@@ -170,10 +170,10 @@ control, the ground or Present changed), never per year; `frame(ctx, quick)` dra
 `quick`, otherwise over `ctx.pacing.move` ms with `cubicOut`; `dispose` empties the host. An ECharts design keeps its
 instance in `rChart` (the page resizes it and closes its tooltips). The full contract is the comment above
 `R_DESIGNS` in the page. Each design lives between `/* ── design: <key> ── */` and `/* ── end design: <key> ── */`;
-`bars` is built, and `states`, `swarm`, `ranks`, `heat` are placeholders that show their name and "Coming next" in
-the chart area (`rComingNext`, `soon: true`), **to come** in the next two phases. Until a design is built the dropdown
-leaves it out (and is hidden while only one is built) and `?design=<its key>` draws the bar race; `?designs=all` lists
-them all, for the build's own checks.
+`bars`, `states` and `swarm` are built (the last two in phase 2, below); `ranks` and `heat` are placeholders that show
+their name and "Coming next" in the chart area (`rComingNext`, `soon: true`), **to come** in phase 3. Until a design is
+built the dropdown leaves it out (and is hidden while only one is built) and `?design=<its key>` draws the bar race;
+`?designs=all` lists them all, for the build's own checks.
 
 **Data: `forge_cotality` / `cl_region_history`**, built by `node scripts/build-cl-region-history.mjs` (dry run writes
 `scratch/_mc-regions/cl_region_history.json`; `--write` stores it). `data.lists.top|mixed|all` (ids), `data.regions[id] =
@@ -235,6 +235,108 @@ about half a point a year of Cotality's own capital-city median on 10-year rates
 average over 104 comparisons). Darwin's suburbs measure runs well above the capital in the 10 years to 2010 and 2015,
 when the NT history is short.
 
+### The capitals race's order, State panels and Swarm (2026-11-30, phase 2)
+
+Phase 2 of three, for the same Thursday; Van: "you don't need to use a bar", and his own idea, "two or three [races]
+based on region or states". Hub only, not committed.
+
+**Rolling capital growth ranks its own bars.** The capitals race had the fault the regional bar race had before
+phase 1: ECharts' `realtimeSort` ranks by the length of the bar drawn, so a capital with a fall sat above capitals
+with a smaller rise (houses over 9 years: 2019; units over 9 years: seven of the years 2018 to 2024; more with a
+short custom period). `showFrame()` now sorts the eight by the figure and gives each bar its row on a place axis
+(1 to 8; every data item is keyed by its capital, so ECharts slides a bar to its new row). A second, unseen bar
+series on an unseen 0 to 1 axis carries the names, so each name rides its own bar's row at the left edge. A capital
+with no figure yet keeps its name, below the ranked ones, with no bar. The look, `SPEEDS`, the linear glide (0.72 of
+a year's time) and the URL parameters are as they were. Two things differ: a bar changes row over the whole glide
+(the old axis re-ordered in 0.8 of it), and a fall's rounded end is now its data end, the left one. `barsFor()` still
+answers in the `CITIES` order (older checks read it so).
+
+**State panels (`design=states`).** One small race per state, the panels set out as a tile map of Australia: four
+columns of one width (292px on the 1192 x 335 chart area, 8px apart) and three rows holding 4, 6 and 5 lines.
+
+| | col 1 | col 2 | col 3 | col 4 |
+|---|---|---|---|---|
+| row 1 | WA | NT | QLD | QLD |
+| row 2 | WA | SA | NSW | NSW above, **ACT** set into the corner |
+| row 3 | the year | SA | VIC | TAS |
+
+- **A tile**: a chip in the state's colour and the state's name; then its regions in the order of the year's
+  figures, as many as it has rows for (WA 12, NT 4, SA 13, QLD 8 in two columns of four, NSW 8: six, then two above
+  the ACT, ACT 1, VIC 5, TAS 5; 56 at most), and "+n more" at the right of its heading for the rest. The tile's ground
+  is a wash of the state's colour (the token at 10%).
+- **A row**: the name (right-aligned in a 120px column, 10.5px; a name too long is set smaller, whole, down to 8.5px,
+  and the one still too long takes two lines), the bar in the state's colour (9px on a 15px row, rounded at the data
+  end only), the figure at its end in ink. A capital: an ink dot and a heavier name, as in the bar race. The leader
+  of the whole field: a heavier, larger figure.
+- **One scale for every tile**, so bars compare by length across states: the largest number of px per unit at which
+  every bar on screen, with its figure, fits the 152px beside the names. Like the bar race's it follows the year.
+- **Falls**: a tile with a fall on screen moves its own zero line right to make the room and shows it as a hairline;
+  the scale is still the one. A fall runs left from that line, its figure sits right of the line.
+- **A broken bar**: a figure far above the rest (a mining council in a boom) would flatten every bar in every tile.
+  With n = one sixteenth of the bars on screen (rounded down), any of the n largest whose figure is more than twice
+  the next one down (the n+1th) runs the whole room with a slanted break near its end; the rest set the scale; its
+  figure is still its true figure; every whole bar is at least 14px shorter. The key line adds "a broken bar runs
+  past the scale" when the run has one. It never happens on the 100 list for houses; it does on the 200 list in the
+  mining-boom years.
+- **Empty**: a state with no region under the filters keeps its tile, quiet (the plain tile token, a faint chip, a
+  muted name, "No regions in this view"); one whose regions have no figure yet says "No figures for 1991".
+- **The year**: the tiles cover the corner where the page's large year sits, so this design sets `year: false` and
+  draws the year itself in the cell under Western Australia (`.cy-syear`, the same words and the same step as the
+  page's, through `rYearInto`).
+- **Movement**: a row glides to its new place and length over the move, its figure counting; a row coming in grows
+  where it lands and fades up; one going out fades where it was.
+- **Tooltip** on the whole row: region · state (· capital city), the figure and what it measures, "Place 2 of 20 in
+  VIC · 14 of 98 overall".
+- `needsShow: false`: a tile shows the rows it has room for, so Top 10 / 20 / 50 / All has nothing to set. `frame()`
+  returns how many regions are on screen and the count reads "47 of the 100 regions with figures".
+
+**Swarm (`design=swarm`).** No bars: one lane per state in the order of the state key, one growth scale along the
+bottom, every region a dot at its figure.
+
+- **A dot**: the state's colour inside a 1.5px ring of the ground; its area follows its people (radius 16px for the
+  most populous region in view, the rest by the square root of their people, none under 3.5px). So the capitals read
+  as the large dots and most towns sit at the smallest size.
+- **The scale is fixed for the whole run**, so a dot moves only when its figure does. It is wide enough that in no
+  year more than 3 dots in 100 are off either end, in round steps, zero included; an extreme no more than one step
+  past an end stretches the scale to take it in. Figures further off wait in a shaded margin at that end, labelled
+  "over" or "under" the last step, and keep their true figure in the tooltip and in the leader's name. So a mining
+  town cannot flatten the rest.
+- **Where a dot stands in its lane**: the largest first (a capital holds the centre line), then the list's order;
+  each takes the free spot nearest the centre line, clear of the others ring to ring. The same figures always give
+  the same picture. When a lane has no free spot left for a dot, it takes the spot inside the lane where it is least
+  under its neighbours (tried px by px outward from the centre line), so dots overlap there rather than leave the
+  lane. On the 100 list that is a few pairs in the busiest years; on the 200 list it is common in the dense lanes.
+- **Lane heights**: each lane is as tall as its swarm stands in its tallest year. Height left over is shared equally
+  (a filter that leaves a few dots gives even lanes); when there is not enough (the full lists), the lanes share the
+  height in proportion to their needs; none thinner than 22px or than its largest dot plus 6. A lane with no region
+  under the filters is kept, its name faint.
+- **Blanks**: a region with no figure that year fades out where it was, and fades back in where it returns.
+- **Named**: the leader and the laggard of the whole field with their figures (the leader heavier and larger), and
+  the capitals. Each name goes right of its dot, left, above or below, whichever covers the fewest dots, never over
+  another name or off the chart; ink on a halo of the ground.
+- **The median** of all regions with a figure: a vertical line with "Median 42%" at its top, which counts as it moves.
+- **Tooltip**: the nearest dot within 8px answers (most dots are 7px across; among dots the pointer is inside, the
+  smallest): region · state, the figure and what it measures, "21,000 people · Place 70 of 199".
+- `needsShow: false` (every region is drawn); the page's large year stays behind the plot.
+
+Both are drawn by the page itself in SVG, so they are sharp at any Present or embed scale and need no resize. Both
+move with `rGlide` (one animation frame loop, `cubicOut` over `ctx.pacing.move`); the slider and the year labels
+paint at once.
+
+**Added to the registry contract** (the comment above `R_DESIGNS`): `frame()` may return how many regions it has on
+screen when that is not all of them, for the count under the chart; and the kit a design the page draws itself can
+use: `rSvg`, `rGlide`, `rTip` and `rTipHtml` (a tooltip dressed as the bar race's, `.cy-rtip`), `rFig`, `rWide`,
+`rNice`, and `rYearInto` (the large-year code moved out of `rShowFrame` so a design can set a year of its own).
+
+**Drawn again when the chart area changes, or a font lands (`rAgain`, every design).** A design is built for the
+chart area as it is at that moment, with the text widths it measures then. Found by the phase 2 check: about one
+page load in 24, the first draw came before the footnote's font, so the footnote stood on two lines, the chart area
+was a line taller (350px for 335), and the design, the bar race included, stayed built for the wrong height once the
+footnote wrapped. A `ResizeObserver` on the chart area and the fonts' `loadingdone` event now call `drawRegions()`
+again (open tooltips are closed first); the year on screen is kept, and Play carries on. `rWide` measures on its own
+canvas each time, because a width kept from before the font arrived is the fallback font's. The capitals and falls
+charts have no such redraw (their footnotes are a line or two and were not seen to shift).
+
 ## In the presentation builder
 
 `tools/presentation.html` lists both under Add embed ("Biggest falls since 1980", "Fastest-growing capital"). They
@@ -251,6 +353,16 @@ go in at the full slide (`EMBED_KINDS` entries with `full: true`, 1280 x 720).
   regional pacing (`R_PACE`, move then hold, `cubicOut`), the page's own ranking of the bars (do not port
   `realtimeSort`: it misplaces falls), Top 50 / All, and the design registry with its `?design=` values, so the four
   designs still to come port as one block each.
+- From phase 2 (2026-11-30): the capitals race's own ranking (the same rule as the bar race: sort by the figure, a
+  place axis, items keyed by the capital, the names on a second series); **State panels** and **Swarm** as one block
+  each plus the kit they share (`rSvg`, `rGlide`, `rTip`, `rTipHtml`, `rFig`, `rWide`, `rNice`, `rYearInto`) and the
+  two style rules `.cy-rtip` and `.cy-syear`. They need no chart library: plain SVG the size of the chart area, moved
+  by one animation-frame loop. In React they port most simply as one component each that owns an SVG ref and keeps
+  the hub's imperative `init` / `frame` / `dispose` (the per-frame work sets attributes on about 50 rows or 200 dots;
+  re-rendering them through state every animation frame would be slower and would change the easing). Rules worth
+  tests in a contracts module, with no DOM: the tile capacities and each tile's leaders, the one scale and the
+  broken-bar rule (State panels); the fixed scale with its margins, the placing of dots in a lane, and the lane
+  heights (Swarm). Text widths come from `echarts.format.getTextRect` in the hub; any canvas `measureText` does.
 
 ## Checks (hub, in `scratch/`)
 
@@ -264,6 +376,18 @@ that no region is tinted, the state key, Top 50 and All on the 100 and 200 lists
 the names, the tooltip for every row), the five `?design=` values and switching between them, the measured move and
 hold at each speed, the easing, Present, `?embed=1` and the OS shade. `_mc-regions/shots-phase1.mjs` and
 `shots-extra.mjs` take the pictures to judge by eye (`_mc-regions/shots-phase1/`).
+`_mc-regions/check-phase2.mjs` (2026-11-30, the same harness; sections `a` to `e` can be run alone) reads what is on
+screen from the chart's own elements and the designs' SVG and compares it with what each year's figures call for.
+Capitals race: the drawn order in every year of nine settings, each name on its bar's row, falls left of zero, the
+look, the glide and `SPEEDS`. State panels and Swarm, each for the 100 and the 200 list, houses and units, total and
+yearly, every year: each tile's leaders in order with the right "+n more", one scale, the broken-bar rule, zero
+lines, nothing over anything or outside its tile; one dot per region with a figure, at its figure on the scale, in
+its state's colour and lane, sized by its people, clear of the others unless the lane has no free spot, the margins,
+the median, the names. Also: both grounds, six filters each, blanks fading out and back, the dropdown as a person
+gets it, switching designs, the measured move and hold at each speed and the easing, a tooltip tried on every mark,
+Present at 1920 x 1080 and the OS shade. `_mc-regions/probe-capitals-order.mjs` lists the years the capitals race
+draws out of order (none now; `--old` runs the same reader on the committed page). `_mc-regions/shots-phase2.mjs`
+takes the pictures (`_mc-regions/shots-phase2/`).
 
 ## Not checked yet
 
@@ -470,3 +594,22 @@ hold at each speed, the easing, Present, `?embed=1` and the OS shade. `_mc-regio
   scratch/_mc-regions/check-regions.mjs` (75; one line of its reader changed: the rows on screen are now added up over
   every place axis, because the bar race can stand in two columns), `node scratch/_mc-check.mjs` (77), `node
   scratch/_mc-present-check.mjs` (22). pp-os: none of this is ported; see "What the port needs".
+- 2026-11-30, phase 2 of three (Van: "you don't need to use a bar", and his own idea, "two or three [races] based on
+  region or states"; "make them look good, pleasing to eyes and something eye catching"). **Rolling capital growth
+  ranks its own bars**: the fault left open in phase 1 (a capital with a fall drawn above capitals with a smaller rise,
+  because `realtimeSort` ranks by the length of the bar) is fixed the way the bar race was: `showFrame()` sorts by the
+  figure onto a place axis, the names ride a second series; its look, `SPEEDS`, linear glide and URL parameters are
+  unchanged, and a fall's rounded end is now its data end. **Design: State panels** (`design=states`): a tile map of
+  Australia, one small race per state on one scale, each tile a wash of its state's colour, "+n more", the year in the
+  cell under Western Australia, a broken bar for a figure far past the rest. **Design: Swarm** (`design=swarm`): a dot
+  per region in a lane per state on a scale fixed for the whole run, its area by its people; the median, the leader,
+  the laggard and the capitals named; figures far off the scale wait in a margin. Both are drawn by the page in SVG
+  with a small shared kit, so the **Design dropdown now shows** (Bar race, State panels, Swarm; Rank lines and Heatmap
+  are still to come). The registry gains a count that `frame()` may return. **For every design**: the chart is drawn
+  again when its area changes size or a font lands after the first draw (`rAgain`). Details in "The capitals race's
+  order, State panels and Swarm" above. Not committed. Checks: `node scratch/_mc-regions/check-phase2.mjs` (172),
+  `node scratch/_mc-regions/probe-capitals-order.mjs` (0 years out of order in nine settings; 33 on the committed
+  page with `--old`), `node scratch/_mc-regions/check-phase1.mjs` (194; the assertions for `states` and `swarm` now
+  expect a drawn design, not "Coming next", its placeholder tests use `heat`, and the capitals race is expected
+  without `realtimeSort`), `node scratch/_mc-regions/check-regions.mjs` (75), `node scratch/_mc-check.mjs` (77),
+  `node scratch/_mc-present-check.mjs` (22). pp-os: none of this is ported; see "What the port needs".

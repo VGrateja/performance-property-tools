@@ -185,6 +185,16 @@ body.cy-presenting.cy-idle .cy-presbar{opacity:0;pointer-events:none}
 .cy-rhead{display:flex;justify-content:space-between;align-items:baseline;gap:24px}
 .cy-rcount{font-size:11px;font-weight:600;color:var(--mut)}
 .cy-rempty{position:absolute;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;font-size:15px;color:var(--ink2);text-align:center;padding:40px}
+/* the tooltip of a design the page draws itself (State panels, Swarm), dressed as the bar race's, which ECharts draws */
+.cy-rtip{position:absolute;left:0;top:0;z-index:3;pointer-events:none;white-space:nowrap;background:var(--bg);border:1px solid var(--rule);border-radius:4px;box-shadow:1px 2px 10px rgba(0,0,0,.2);padding:9px 12px;font-size:12px;line-height:18px;color:var(--ink)}
+.cy-rtip i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+.cy-rtip b.v{font-size:15px}
+.cy-rtip span{color:var(--ink2)}
+.cy-rtip small{font-size:12px;color:var(--mut)}
+/* State panels: the year has a cell of the tile map to itself (under Western Australia), so it is set there, not behind the plot */
+.cy-syear{position:absolute;font-weight:800;line-height:1;letter-spacing:-.03em;color:var(--ink);opacity:.16;white-space:nowrap;pointer-events:none}
+.cy-syear small{display:block;font-size:.3em;font-weight:700;letter-spacing:0;margin:0 0 -.12em .08em}
+.cy-syear.tick{animation:cy-ryear .42s cubic-bezier(.2,.7,.2,1)}
 </style>
 </head>
 <body>
@@ -514,12 +524,19 @@ function frames(mode, total, type = gType){
     return { m, label: m.slice(5) === '12' ? m.slice(0, 4) : monLabel(m), v, lead };
   }).filter(f => f.lead);
 }
-function barsFor(f){ return CITIES.map(c => ({ value: f.v[c] == null ? 0 : +(f.v[c] * 100).toFixed(4), none: f.v[c] == null, itemStyle: { color: cityCol(c), opacity: f.v[c] == null ? 0 : 1, borderRadius: [0, 5, 5, 0] } })); }
+/* one bar per capital, in CITIES order; id is the capital, so the chart follows a bar from row to row. The rounded end is the data end: the left one for a fall */
+function barsFor(f){ return CITIES.map(c => ({ id: c, value: f.v[c] == null ? 0 : +(f.v[c] * 100).toFixed(4), none: f.v[c] == null, itemStyle: { color: cityCol(c), opacity: f.v[c] == null ? 0 : 1, borderRadius: f.v[c] < 0 ? [5, 0, 0, 5] : [0, 5, 5, 0] } })); }
 function showFrame(i, quick){
   gAt = Math.max(0, Math.min(gFrames.length - 1, i)); const f = gFrames[gAt];
   /* the bars and their re-ordering take most of the time a year is up, so a slow run glides instead of waiting */
   const glide = quick ? 0 : Math.round(SPEEDS[gSpeed] * 0.72);
-  gChart.setOption({ animationDurationUpdate: glide, yAxis: { animationDurationUpdate: Math.round(glide * 0.8) }, series: [{ data: barsFor(f) }] });
+  /* the page ranks the eight itself, by the figure, and gives each its row, as the regional bar race does (2026-11-30).
+     Until then the order was left to ECharts' realtimeSort, which ranks by the length of the bar drawn: a capital with a
+     fall sat above one with a smaller rise (Darwin over Perth, houses, 9 years to 2019). A capital with no figure yet
+     keeps its name, below the rest. */
+  const order = CITIES.filter(c => f.v[c] != null).sort((a, b) => f.v[b] - f.v[a]).concat(CITIES.filter(c => f.v[c] == null)), item = {};
+  barsFor(f).forEach(d => { item[d.id] = d; });
+  gChart.setOption({ animationDurationUpdate: glide, series: [{ id: 'b', data: order.map(c => item[c]) }, { id: 'n', data: order.map(c => ({ id: c, value: 0 })) }] });
   $('#gYear').textContent = f.label; $('#gRange').value = gAt;
   document.querySelectorAll('#gStrip div').forEach((d, k) => d.classList.toggle('now', k === gAt));
   document.querySelectorAll('#gTicks button').forEach((b, k) => { const on = k === gAt; b.classList.toggle('now', on); b.setAttribute('aria-current', on ? 'true' : 'false'); });
@@ -552,11 +569,15 @@ function drawGrowth(){
   const step = hi > 60 ? 50 : hi > 30 ? 10 : 3;
   gChart.setOption({
     textStyle: { fontFamily: 'Montserrat' }, grid: { left: 96, right: 70, top: 8, bottom: 26 },
-    xAxis: { type: 'value', min: total ? Math.floor(lo / 10) * 10 : Math.floor(lo), max: Math.ceil((hi + 0.5) / step) * step, axisLabel: { color: mut, fontSize: 11, formatter: v => v + '%', showMinLabel: lo >= 0 }, splitLine: { lineStyle: { color: grid } }, axisLine: { show: false }, axisTick: { show: false } },
-    yAxis: { type: 'category', inverse: true, data: CITIES, animationDuration: 300, animationDurationUpdate: 500, axisLine: { show: false }, axisTick: { show: false },
-      axisLabel: { color: ink, fontSize: 14, fontWeight: 600, fontFamily: 'Montserrat' } },
-    series: [{ type: 'bar', realtimeSort: true, barMaxWidth: 36, data: barsFor(gFrames[gFrames.length - 1]),
-      label: { show: true, position: 'right', valueAnimation: true, color: ink, fontFamily: 'Montserrat', fontWeight: 700, fontSize: 14, formatter: p => p.data.none ? '' : p.value.toFixed(total ? 0 : 1) + '%' } }],
+    /* the second x axis is an unseen 0 to 1 scale: it pins the names to the left edge whatever the growth scale does */
+    xAxis: [{ type: 'value', min: total ? Math.floor(lo / 10) * 10 : Math.floor(lo), max: Math.ceil((hi + 0.5) / step) * step, axisLabel: { color: mut, fontSize: 11, formatter: v => v + '%', showMinLabel: lo >= 0 }, splitLine: { lineStyle: { color: grid } }, axisLine: { show: false }, axisTick: { show: false } },
+      { type: 'value', min: 0, max: 1, show: false }],
+    /* the rows are places (1 to 8), not capitals: showFrame() hands each bar, and its name, the row it has earned */
+    yAxis: { type: 'category', inverse: true, data: CITIES.map((c, k) => k + 1), axisLine: { show: false }, axisTick: { show: false }, axisLabel: { show: false } },
+    series: [{ id: 'b', type: 'bar', barMaxWidth: 36, barGap: '-100%', data: [],
+      label: { show: true, position: 'right', valueAnimation: true, color: ink, fontFamily: 'Montserrat', fontWeight: 700, fontSize: 14, formatter: p => p.data.none ? '' : p.value.toFixed(total ? 0 : 1) + '%' } },
+      { id: 'n', type: 'bar', xAxisIndex: 1, barMaxWidth: 36, barGap: '-100%', data: [], silent: true, itemStyle: { color: 'transparent' },
+        label: { show: true, position: 'left', distance: 8, color: ink, fontSize: 14, fontWeight: 600, fontFamily: 'Montserrat', formatter: p => p.data.id } }],
     animationDuration: 0, animationDurationUpdate: 650, animationEasing: 'linear', animationEasingUpdate: 'linear',
   }, true);
   /* opens at the first year, 1990 (owner, 2026-11-24); a switch keeps the year that was on screen */
@@ -655,9 +676,12 @@ function rFramesFor(ids){
                         is clear and sits in front of that year, so anything a design draws passes over it
      init(host, ctx)    build, or rebuild, the chart in host (#rChart, 1192 x 335 on the slide, all of it free) for ctx.
                         Called by every drawRegions(): when the design is picked, and again whenever a control, the
-                        ground or Present changes. Never called per year. It may keep what it built, or start again.
+                        ground or Present changes, the chart area changes size or a font lands (rAgain). Never called
+                        per year. It may keep what it built, or start again.
      frame(ctx, quick)  show year ctx.at. quick = true: at once (a scrub, a jump, the first paint). Otherwise move over
-                        ctx.pacing.move ms, easing cubicOut, and be still after that: the page waits move + hold
+                        ctx.pacing.move ms, easing cubicOut, and be still after that: the page waits move + hold.
+                        It may return how many regions it has on screen when that is not every region with a figure
+                        (State panels): the count under the chart then reads "47 of the 98 regions with figures"
      dispose()          take out everything it put in the host: another design is taking over, or nothing is left to draw
 
      ctx = { ids, frames, at, fills, total, tokens, pacing, show, regions, figure, measure }
@@ -674,13 +698,55 @@ function rFramesFor(ids){
      measure            what a figure is, for a tooltip: "total growth over 9 years"
 
    An ECharts design keeps its instance in rChart: the page resizes that and closes its tooltips. Any other design leaves
-   rChart null. To add a design, write it between its two markers below; nothing else on the page needs to change. */
+   rChart null and draws with the kit below (rSvg; rGlide for the move; rTip and rTipHtml for the tooltip; rFig, rWide,
+   rNice; rYearInto): an SVG built for the host's size scales with the slide, and init is called again if that size
+   changes. To add a design, write it between its two markers below; nothing else on the page needs to change. */
 const R_DESIGNS = {};
 /* a design still to come (soon: true): its name and "Coming next" in the chart area. The dropdown leaves it out, and
    ?design=<its key> falls back to the bar race, until it is built; ?designs=all lists it, for the build's own checks */
 const rComingNext = label => { let el = null; return { label, needsShow: false, key: '', soon: true,
   init(host){ if (el) return; el = document.createElement('div'); el.className = 'cy-rsoon'; el.innerHTML = '<b></b><span>Coming next</span>'; el.firstChild.textContent = label; host.appendChild(el); },
   frame(){}, dispose(){ if (el) el.remove(); el = null; } }; };
+
+/* ── the kit (2026-11-30): what a design the page draws itself, in SVG rather than ECharts, shares with the next ── */
+const rSvg = (tag, attrs, parent) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+/* the width of a piece of text, measured afresh each time: a width kept from before the font arrived would be the fallback font's */
+const rWide = (() => { const c = document.createElement('canvas').getContext('2d'); return (text, weight, size) => { c.font = weight + ' ' + size + 'px Montserrat'; return c.measureText(text).width; }; })();
+const rNice = x => { const p = Math.pow(10, Math.floor(Math.log10(x))), q = x / p; return (q <= 1 ? 1 : q <= 2 ? 2 : q <= 2.5 ? 2.5 : q <= 5 ? 5 : 10) * p; };
+/* a figure set beside a mark: as ctx.figure, but a fall that rounds to nothing reads "0%", not "−0%" */
+const rFig = (ctx, v) => { const t = Math.abs(v * 100).toFixed(ctx.total ? 0 : 1); return (v < 0 && +t ? '−' : '') + t + '%'; };
+/* rGlide(ms, paint): the move of a year. paint(e) runs each animation frame with e from 0 to 1 over ms, eased cubicOut
+   (the easing of every regional design); ms = 0 paints the end at once. Returns a function that stops it where it is. */
+function rGlide(ms, paint){
+  if (!(ms > 0)) { paint(1); return () => {}; }
+  let raf = 0; const t0 = performance.now();
+  const tick = t => { const k = Math.max(0, Math.min(1, (t - t0) / ms)); paint(1 - Math.pow(1 - k, 3)); raf = k < 1 ? requestAnimationFrame(tick) : 0; };
+  raf = requestAnimationFrame(tick);
+  return () => { if (raf) cancelAnimationFrame(raf); raf = 0; };
+}
+/* rTip(host): the tooltip, one box in the chart area (.cy-rtip, dressed as the bar race's). at(e) is the pointer in the
+   host's own px whatever size the slide is shown at (Present and an embed scale it with CSS); show() sets the box
+   beside that point and keeps it inside the chart area. */
+function rTip(host){
+  const el = document.createElement('div'); let last = ''; el.className = 'cy-rtip'; el.hidden = true; host.appendChild(el);
+  return { el,
+    at(e){ const b = host.getBoundingClientRect(), k = b.width / host.clientWidth || 1; return [(e.clientX - b.left) / k, (e.clientY - b.top) / k]; },
+    show(html, x, y){ if (html !== last) el.innerHTML = last = html; el.hidden = false; const w = el.offsetWidth, h = el.offsetHeight;
+      el.style.transform = 'translate(' + Math.round(Math.max(0, x + 14 + w > host.clientWidth ? x - 14 - w : x + 14)) + 'px,' + Math.round(Math.max(0, y + 14 + h > host.clientHeight ? y - 10 - h : y + 14)) + 'px)'; },
+    hide(){ el.hidden = true; } };
+}
+/* what a tooltip says of a region in year f, as the bar race does: the name, the state, the figure and what it is, then
+   one quieter line from the design (its place, its people) */
+const rTipHtml = (ctx, f, id, last) => { const esc = echarts.format.encodeHTML, r = ctx.regions[id], v = f.v[id];
+  return '<i style="background:' + ctx.fills[id] + '"></i><b>' + esc(r.name) + '</b> · ' + esc(r.st) + (r.kind === 'capital' ? ' · capital city' : '') + '<br>'
+    + (v == null ? '<small>No figure for ' + esc(f.label) + '</small>' : '<b class="v">' + ctx.figure(v) + '</b> <span>' + esc(ctx.measure) + ' to ' + esc(f.label) + '</span><br><small>' + esc(last) + '</small>'); };
+/* the year as a large readout: "Aug 2026" sets the month small above the year; it steps up when a year is played */
+function rYearInto(y, label, quick){
+  if (y.textContent === label) return;
+  const bits = label.split(' '); y.textContent = bits[bits.length - 1];
+  if (bits.length > 1) { const s = document.createElement('small'); s.textContent = bits[0] + ' '; y.prepend(s); }
+  y.classList.remove('tick'); if (!quick) { void y.offsetWidth; y.classList.add('tick'); }
+}
 
 /* ── design: bars ── */
 /* The bar race. The page ranks the regions itself each year and gives every bar its row, so a bar slides straight to its
@@ -770,11 +836,235 @@ R_DESIGNS.bars = (() => {
 /* ── end design: bars ── */
 
 /* ── design: states ── */
-R_DESIGNS.states = rComingNext('State panels');
+/* State panels (Van, 2026-11-30: "two or three [races] based on region or states"): one small race per state, the panels
+   set out as a tile map of Australia so the geography needs no reading. Four columns of one width, three rows:
+
+       WA    NT    QLD  QLD          Western Australia at the left; the Territory over South Australia; Queensland
+       WA    SA    NSW  NSW/ACT      wide at the top right, New South Wales under it with the ACT a small tile set into
+      year   SA    VIC  TAS          its corner, Victoria below, Tasmania at the bottom right
+
+   The cell under Western Australia (the Bight) is the year's: the tiles cover the corner where the page's own large
+   year sits, so this design hides that one (year: false) and sets the year there itself.
+   A panel lists its state's regions in the order of the year's figures, as many as it has rows for (two columns of rows
+   in the wide panels), and says "+n more" for the rest. A row is the name, the bar and the figure at its end, as in the
+   bar race. One scale serves every panel, so a bar in Perth's panel and one in Hobart's compare by length: the largest
+   scale at which every bar on screen, with its figure, fits the room beside the names; like the bar race's it follows
+   the year. A panel with a fall on screen moves its own zero line right to make the room, and shows it. Capitals: an
+   ink dot and a heavier name, as in the bar race; the leader of the whole field: a heavier, larger figure. Show has no
+   meaning here (a tile shows the rows it has room for), so needsShow is false; frame() returns how many regions are on
+   screen, for the count. */
+R_DESIGNS.states = (() => {
+  const NAME = { NSW: 'New South Wales', VIC: 'Victoria', QLD: 'Queensland', SA: 'South Australia', WA: 'Western Australia', TAS: 'Tasmania', NT: 'Northern Territory', ACT: 'Australian Capital Territory' };
+  const GAP = 8, PAD = 10, HEAD = 24, FOOT = 6, PITCH = 15, BAR = 9, FS = 10.5, NW = 120;   /* between tiles; inside one; its heading; a row and its bar; the names and their column */
+  let host = null, svg = null, tip = null, year = null, L = null, row = {}, cur = {}, stop = () => {}, now = null, hot = null;
+  /* a tile's outline, every corner rounded, the one that turns inward (New South Wales around the ACT) too */
+  const outline = (pts, r) => pts.map((p, i) => { const cut = q => { const d = Math.hypot(q[0] - p[0], q[1] - p[1]); return (p[0] + (q[0] - p[0]) / d * r).toFixed(2) + ',' + (p[1] + (q[1] - p[1]) / d * r).toFixed(2); };
+    return (i ? 'L' : 'M') + cut(pts[(i + pts.length - 1) % pts.length]) + 'Q' + p[0].toFixed(2) + ',' + p[1].toFixed(2) + ' ' + cut(pts[(i + 1) % pts.length]); }).join('') + 'Z';
+  /* a bar from the zero line z: square there, rounded at the data end; a figure too small to see still leaves a sliver.
+     broken: a slanted gap near the end, for a bar that runs past the scale */
+  const barPath = (z, len, broken) => { const a = Math.abs(len) < 1 ? (len < 0 ? -1 : 1) : len, s = a < 0 ? -1 : 1, r = Math.min(3, Math.abs(a) / 2), y = (PITCH - BAR) / 2, e = z + a, n = v => v.toFixed(2);
+    const end = 'H' + n(e - s * r) + 'Q' + n(e) + ',' + y + ' ' + n(e) + ',' + n(y + r) + 'V' + n(y + BAR - r) + 'Q' + n(e) + ',' + (y + BAR) + ' ' + n(e - s * r) + ',' + (y + BAR) + 'H';
+    return broken && a > 30 ? 'M' + n(z) + ',' + y + 'H' + n(e - 14) + 'L' + n(e - 18) + ',' + (y + BAR) + 'H' + n(z) + 'ZM' + n(e - 9) + ',' + y + end + n(e - 13) + 'Z' : 'M' + n(z) + ',' + y + end + n(z) + 'Z'; };
+  function init(h, ctx){
+    dispose(); host = h;
+    const T = ctx.tokens, W = host.clientWidth, H = host.clientHeight, mw = (W - 3 * GAP) / 4, spare = (H - 2 * GAP - 3 * (HEAD + FOOT) - 15 * PITCH) / 3;
+    /* the three rows of tiles hold 4, 6 and 5 lines of names; what is left of the height is shared between them */
+    const rh = [4, 6, 5].map(n => HEAD + FOOT + n * PITCH + spare), ry = [0, rh[0] + GAP, rh[0] + rh[1] + 2 * GAP], cx = c => c * (mw + GAP), act = HEAD + FOOT + PITCH + spare;
+    const tiles = [{ st: 'WA', x: cx(0), y: 0, w: mw, h: rh[0] + GAP + rh[1] }, { st: 'NT', x: cx(1), y: 0, w: mw, h: rh[0] }, { st: 'SA', x: cx(1), y: ry[1], w: mw, h: rh[1] + GAP + rh[2] },
+      { st: 'QLD', x: cx(2), y: 0, w: 2 * mw + GAP, h: rh[0] }, { st: 'NSW', x: cx(2), y: ry[1], w: 2 * mw + GAP, h: rh[1], notch: act + GAP }, { st: 'ACT', x: cx(3), y: ry[1] + rh[1] - act, w: mw, h: act },
+      { st: 'VIC', x: cx(2), y: ry[2], w: mw, h: rh[2] }, { st: 'TAS', x: cx(3), y: ry[2], w: mw, h: rh[2] }];
+    L = { tiles, track: mw - 2 * PAD - NW };
+    svg = rSvg('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H, style: 'position:absolute;left:0;top:0;user-select:none' }, host);
+    const text = (s, a) => { const e = rSvg('text', a, svg); e.textContent = s; return e; };
+    tiles.forEach(t => {
+      const x1 = t.x + t.w, y1 = t.y + t.h, none = !(t.ids = ctx.ids.filter(id => ctx.regions[id].st === t.st)).length;
+      rSvg('path', { 'data-tile': t.st, fill: none ? T.tile : cityCol(STATE_CITY[t.st]), 'fill-opacity': none ? 1 : 0.1, d: outline(t.notch ? [[t.x, t.y], [x1, t.y], [x1, y1 - t.notch], [x1 - mw - GAP, y1 - t.notch], [x1 - mw - GAP, y1], [t.x, y1]] : [[t.x, t.y], [x1, t.y], [x1, y1], [t.x, y1]], 8) }, svg);
+      rSvg('rect', { x: t.x + PAD, y: t.y + 8, width: 10, height: 10, rx: 3, fill: cityCol(STATE_CITY[t.st]), opacity: none ? 0.35 : 1 }, svg);
+      text(NAME[t.st], { x: t.x + PAD + 16, y: t.y + 17.2, fill: none ? T.mut : T.ink, 'font-size': 12, 'font-weight': 700 });
+      t.more = text('', { 'data-more': t.st, x: x1 - PAD, y: t.y + 17, 'text-anchor': 'end', fill: T.mut, 'font-size': 10, 'font-weight': 600 });
+      t.note = text(none ? 'No regions in this view' : '', { 'data-note': t.st, x: t.x + PAD, y: t.y + HEAD + PITCH / 2 + 3.7, fill: T.mut, 'font-size': FS, 'font-weight': 500 });
+      /* where its places stand: down the first column of rows, then down the second (which is short over the ACT); each column has its zero line */
+      t.slots = []; t.cols = []; t.z = { x: 0, o: 0 };
+      for (let c = 0; c < (t.w > mw + 1 ? 2 : 1); c++) { const n = Math.floor((t.h - (t.notch && c ? t.notch : 0) - HEAD - FOOT) / PITCH + 0.01), x = t.x + PAD + c * (mw + GAP);
+        t.cols.push({ x, n, from: t.slots.length, line: rSvg('line', { 'data-zero': t.st, y1: t.y + HEAD + 1, stroke: T.rule, opacity: 0 }, svg) }); for (let k = 0; k < n; k++) t.slots.push([x, t.y + HEAD + k * PITCH]); }
+    });
+    /* every region has its row, unseen until it earns a place: the whole row answers to the pointer, not the bar alone */
+    ctx.ids.forEach(id => { const r = ctx.regions[id], cap = r.kind === 'capital', wt = cap ? 800 : 600, room = NW - 7 - (cap ? 9 : 0), w = rWide(r.name, wt, FS), g = rSvg('g', { 'data-id': id, opacity: 0, style: 'display:none' }, svg);
+      const hit = rSvg('rect', { x: -5, y: 0, width: mw - 2 * PAD + 10, height: PITCH, rx: 3, fill: 'transparent' }, g), bar = rSvg('path', { fill: ctx.fills[id] }, g);
+      /* a name too long for its column is set a little smaller, whole, never cut; one too long even at 8.5px (St Georges Basin–Sanctuary Point, alone on the lists) takes two lines */
+      let fs = Math.max(8.5, Math.min(FS, Math.floor(FS * room / w * 10) / 10)), wide = w * fs / FS; const name = rSvg('text', { x: NW - 7, y: PITCH / 2 + 3.7, 'text-anchor': 'end', fill: cap ? T.ink : T.ink2, 'font-size': fs, 'font-weight': wt }, g);
+      if (wide > room + 0.5) { const n = r.name, at = [...n].map((c, i) => /[–\- ]/.test(c) ? i : -1).filter(i => i > 0).sort((a, b) => Math.abs(a - n.length / 2) - Math.abs(b - n.length / 2))[0] || n.length >> 1, parts = [n.slice(0, at + (n[at] === ' ' ? 0 : 1)), n.slice(at + 1)];
+        fs = 7.6; wide = Math.max(...parts.map(s => rWide(s, wt, fs))); name.setAttribute('font-size', fs); parts.forEach((s, i) => { rSvg('tspan', { x: NW - 7, y: i ? PITCH - 1.2 : PITCH / 2 - 1 }, name).textContent = s; }); }
+      else name.textContent = r.name;
+      if (cap) rSvg('circle', { cx: (NW - 7 - wide - 6.5).toFixed(2), cy: PITCH / 2, r: 2.4, fill: T.ink }, g);
+      row[id] = { g, hit, bar, t: tiles.find(t => t.st === r.st), val: rSvg('text', { y: PITCH / 2 + 3.7, fill: T.ink, 'font-size': FS, 'font-weight': 700 }, g) }; cur[id] = { x: 0, y: 0, len: 0, o: 0, v: 0 }; });
+    api.key = 'One scale across the panels · dot and heavier name: a capital city' + (ctx.frames.some(f => Object.keys(plan(ctx, f).cut).length) ? ' · a broken bar runs past the scale' : '');
+    /* the year: its digits stand on the tiles' bottom edge, in line with their left edge */
+    year = document.createElement('div'); year.className = 'cy-syear'; const ys = Math.round(Math.min(96, (H - ry[2]) * 0.84)); year.style.cssText = 'left:0;bottom:-' + (ys * 0.142).toFixed(1) + 'px;font-size:' + ys + 'px'; host.insertBefore(year, svg);
+    tip = rTip(host);
+    const leave = () => { if (hot) row[hot].hit.setAttribute('fill', 'transparent'); hot = null; tip.hide(); };
+    svg.addEventListener('pointermove', e => { const g = e.target.closest('g[data-id]'), id = g && g.getAttribute('data-id'); if (!id || !now || now.place[id] == null) return leave();
+      if (id !== hot) { leave(); hot = id; row[id].hit.setAttribute('fill', T.tile); } const p = tip.at(e), s = now.inState[id];
+      tip.show(rTipHtml(ctx, now.f, id, 'Place ' + (s[0] + 1) + ' of ' + s[1] + ' in ' + ctx.regions[id].st + ' · ' + (now.place[id] + 1) + ' of ' + now.f.n + ' overall'), p[0], p[1]); });
+    svg.addEventListener('pointerleave', leave);
+  }
+  /* what a year puts on screen: each tile's regions in order, the ones that get a row, and the scale they share */
+  function plan(ctx, f){
+    const place = {}, inState = {}, shown = [], slot = {}, cut = {}, len = {}; let k = Infinity;
+    ctx.ids.filter(id => f.v[id] != null).sort((a, b) => f.v[b] - f.v[a]).forEach((id, i) => { place[id] = i; });
+    L.tiles.forEach(t => { const ranked = t.ids.filter(id => f.v[id] != null).sort((a, b) => f.v[b] - f.v[a]); t.top = ranked.slice(0, t.slots.length); t.n = ranked.length; t.lo = 0;
+      ranked.forEach((id, i) => { inState[id] = [i, ranked.length]; }); t.top.forEach((id, i) => { shown.push(id); slot[id] = t.slots[i]; t.lo = Math.min(t.lo, f.v[id]); }); });
+    /* a figure far above the rest (a mining council in a boom, ten times its neighbours) would flatten every bar in every panel. So up to
+       one bar in sixteen, each more than twice the largest of the others, runs the whole room with a break in it, and the
+       rest set the scale. Its figure is still its true figure. */
+    const down = shown.slice().sort((a, b) => f.v[b] - f.v[a]), most = Math.floor(shown.length / 16), ref = most && f.v[down[most]] > 0 ? f.v[down[most]] : Infinity;
+    for (let i = 0; i < most && f.v[down[i]] > 2 * ref; i++) cut[down[i]] = 1;
+    /* one scale for every panel: the largest at which each bar on screen, and the figure at its end, fits beside the names,
+       and every whole bar is at least 14px shorter than a broken one */
+    const room = id => L.track - 6 - rWide(rFig(ctx, f.v[id]), id === f.lead ? 800 : 700, id === f.lead ? 12 : FS), broken = shown.filter(id => cut[id]);
+    shown.forEach(id => { const v = Math.max(f.v[id], 0); if (!cut[id]) k = Math.min(k, room(id) / (v - row[id].t.lo), ...broken.map(c => (room(c) - 14) / (v - row[c].t.lo))); });
+    if (!isFinite(k) || k < 0) k = 0;
+    shown.forEach(id => { len[id] = cut[id] ? room(id) + row[id].t.lo * k : f.v[id] * k; });
+    return { place, inState, shown, slot, cut, len, k };
+  }
+  function frame(ctx, quick){
+    const f = ctx.frames[ctx.at], P = plan(ctx, f), to = {}, from = {};
+    L.tiles.forEach(t => { t.more.textContent = t.n > t.top.length ? '+' + (t.n - t.top.length) + ' more' : ''; if (t.ids.length) t.note.textContent = t.n ? '' : 'No figures for ' + f.label;
+      t.cols.forEach(c => { const n = Math.max(0, Math.min(c.n, t.top.length - c.from)); c.on = n > 0; c.line.setAttribute('y2', t.y + HEAD + Math.max(1, n) * PITCH - 1); });
+      /* a panel with a fall on screen moves its own zero line right to make the room, and shows it; the scale is still the one */
+      t.to = { x: -t.lo * P.k, o: t.lo < 0 ? 1 : 0 }; t.from = quick || !now ? t.to : { x: t.z.x, o: t.z.o }; });
+    P.shown.forEach(id => { const lead = id === f.lead, R = row[id]; R.val.setAttribute('font-weight', lead ? 800 : 700); R.val.setAttribute('font-size', lead ? 12 : FS); R.cut = !!P.cut[id]; R.g.toggleAttribute('data-cut', R.cut);
+      to[id] = { x: P.slot[id][0], y: P.slot[id][1], len: P.len[id], o: 1, v: f.v[id] }; });
+    const ids = ctx.ids.filter(id => to[id] || cur[id].o > 0);
+    ids.forEach(id => { const c = cur[id], t = to[id] || (to[id] = { x: c.x, y: c.y, len: c.len, o: 0, v: c.v });
+      if (!(c.o > 0)) { c.x = t.x; c.y = t.y; c.len = 0; c.v = t.v; }   /* a row coming in grows where it lands; one going out fades where it was */
+      from[id] = { x: c.x, y: c.y, len: c.len, o: c.o, v: c.v }; });
+    stop(); now = { f, place: P.place, inState: P.inState, k: P.k }; rYearInto(year, f.label, quick);
+    stop = rGlide(quick ? 0 : ctx.pacing.move, e => {
+      L.tiles.forEach(t => { t.z.x = t.from.x + (t.to.x - t.from.x) * e; t.z.o = t.from.o + (t.to.o - t.from.o) * e;
+        t.cols.forEach(c => { const x = (c.x + NW + t.z.x).toFixed(2); c.line.setAttribute('x1', x); c.line.setAttribute('x2', x); c.line.setAttribute('opacity', c.on ? t.z.o.toFixed(3) : 0); }); });
+      ids.forEach(id => { const a = from[id], b = to[id], c = cur[id], R = row[id], z = NW + R.t.z.x; for (const p of ['x', 'y', 'len', 'o', 'v']) c[p] = a[p] + (b[p] - a[p]) * e;
+        R.g.style.display = c.o > 0.004 ? '' : 'none'; R.g.setAttribute('opacity', c.o.toFixed(3)); R.g.setAttribute('transform', 'translate(' + c.x.toFixed(2) + ',' + c.y.toFixed(2) + ')');
+        R.bar.setAttribute('d', barPath(z, c.len, R.cut)); R.val.setAttribute('x', (z + Math.max(c.len, 0) + 5).toFixed(2)); R.val.textContent = rFig(ctx, c.v); }); });
+    return P.shown.length;
+  }
+  function dispose(){ stop(); stop = () => {}; if (svg) svg.remove(); if (tip) tip.el.remove(); if (year) year.remove(); host = svg = tip = year = L = now = hot = null; row = {}; cur = {}; }
+  const api = { label: 'State panels', needsShow: false, key: '', year: false, init, frame, dispose };
+  return api;
+})();
 /* ── end design: states ── */
 
 /* ── design: swarm ── */
-R_DESIGNS.swarm = rComingNext('Swarm');
+/* Swarm: no bars. One lane per state, in the order of the state key, on one growth scale; every region is a dot at its
+   figure, its area in proportion to its people (down to a smallest dot that can still be seen and pointed at), in its
+   state's colour inside a thin ring of the ground. So a state reads as one cloud, and the clouds can be seen moving
+   together (Saskia, 2026-11-29: "the states move with each other").
+   The scale is fixed for the whole run, so a dot moves only when its figure does: it is wide enough that in no year
+   more than 3 dots in 100 are off either end, and the few figures far beyond it (a mining town in a boom) wait in a
+   shaded margin at that end, labelled "over" or "under" the scale's last step, named with their true figure when one
+   of them leads. Dots that would overlap stand off the lane's centre line, the largest placed first and then the
+   list's order, each in the free spot nearest the line: the same figures always give the same picture. A lane is as
+   tall as its swarm stands in its tallest year; height left over is shared equally, and when there is not enough the
+   lanes shrink in proportion (none thinner than 22px, or than its largest dot). In a year when a lane has no free
+   spot left for a dot, the dot takes the spot inside the lane where it is least under its neighbours: dots overlap
+   there, each inside its ring, rather than spill into the next lane.
+   A region with no figure that year fades out where it was and fades back in where it returns. Named: the leader and
+   the laggard of the whole field with their figures, and the capitals; a line marks the median of all regions. */
+R_DESIGNS.swarm = (() => {
+  const ORDER = ['NSW', 'VIC', 'QLD', 'SA', 'WA', 'TAS', 'NT', 'ACT'];
+  const TOP = 18, FOOT = 24, SIDE = 58, GUT = 30, RING = 1.5, FS = 10.5;   /* above the lanes (the median's label); the axis; the lane names; a margin for figures off the scale; the ring; the names */
+  let host = null, svg = null, tip = null, L = null, dot = {}, cur = {}, tags = [], mid = null, stop = () => {}, now = null, hot = null;
+  /* where a lane's dots stand in year f, as offsets from its centre line, in a lane of this half height (Infinity: as much as they want) */
+  const pack = (ln, f, half) => { const put = [];
+    ln.ids.forEach(id => { if (f.v[id] == null) return; const x = L.x(f.v[id] * 100), r = L.rad[id], lim = half - 1 - r, ban = [], near = []; let y = 0, best = Infinity, clear = -1;
+      put.forEach(p => { const d = r + p.r + RING, dx = Math.abs(x - p.x); if (dx < d) { const s = Math.sqrt(d * d - dx * dx); ban.push([p.y - s, p.y + s]); near.push(p); } });
+      [0].concat(...ban).forEach(c => { if (Math.abs(c) < best && Math.abs(c) <= lim + 1e-6 && !ban.some(k => c > k[0] + 1e-6 && c < k[1] - 1e-6)) { best = Math.abs(c); y = c; } });
+      /* no free spot inside the lane: the spot inside it, tried px by px outward from the centre line, where the dot is least under its neighbours */
+      if (best === Infinity) for (let i = 0, c = 0; Math.abs(c) <= lim; i++, c = (i % 2 ? -1 : 1) * Math.ceil(i / 2)) { const m = Math.min(...near.map(p => Math.hypot(x - p.x, c - p.y) / (r + p.r + RING))); if (m > clear + 1e-9) { clear = m; y = c; } }
+      put.push({ id, x, y, r }); });
+    return put; };
+  function init(h, ctx){
+    dispose(); host = h;
+    const T = ctx.tokens, R = ctx.regions, W = host.clientWidth, H = host.clientHeight, lane = {}; let y = TOP;
+    ORDER.forEach(s => { lane[s] = { st: s, ids: [] }; });
+    /* a dot's area follows its people: the most populous region is 16px in radius, no dot under 3.5 */
+    const most = Math.max(...ctx.ids.map(id => R[id].pop)), rad = {}; ctx.ids.forEach(id => { rad[id] = Math.max(3.5, 16 * Math.sqrt(R[id].pop / most)); });
+    /* the scale, fixed for the run: wide enough that in no year more than 3 dots in 100 are off either end, in round
+       steps, zero included; an extreme no more than one step past an end stretches the scale to take it in, one
+       further off waits in the margin at that end */
+    let a = 0, b = 1, min = 0, max = 0;
+    ctx.frames.forEach(f => { const s = ctx.ids.filter(id => f.v[id] != null).map(id => f.v[id] * 100).sort((p, k) => p - k), off = Math.floor(s.length * 0.03);
+      a = Math.min(a, s[off]); b = Math.max(b, s[s.length - 1 - off]); min = Math.min(min, s[0]); max = Math.max(max, s[s.length - 1]); });
+    const step = rNice((b - a) / 9); let lo = Math.floor(a / step) * step, hi = Math.ceil(b / step) * step;
+    if (min < lo && min >= lo - step) lo -= step; if (max > hi && max <= hi + step) hi += step;
+    const n = Math.round((hi - lo) / step), under = min < lo, over = max > hi, x0 = SIDE + (under ? GUT : 12), x1 = W - (over ? GUT : 18), band = GUT - 6;
+    L = { lanes: ORDER.map(s => lane[s]), rad, x: v => v < lo ? SIDE + band / 2 : v > hi ? W - band / 2 : x0 + (v - lo) / (hi - lo) * (x1 - x0) };
+    /* the largest dots first: a capital holds the centre line, and no small dot is hidden under it */
+    ctx.ids.slice().sort((p, k) => rad[k] - rad[p]).forEach(id => { lane[R[id].st].ids.push(id); });
+    /* the lanes: each as tall as its swarm stands in its tallest year (need: the furthest a dot's edge gets from the
+       centre line). With room to spare the rest is shared equally; without, the lanes share the height in proportion
+       to their needs, none under its least (22px, or its largest dot and 6) */
+    L.lanes.forEach(ln => { ln.need = 0; ctx.frames.forEach(f => pack(ln, f, Infinity).forEach(p => { ln.need = Math.max(ln.need, Math.abs(p.y) + p.r); })); ln.least = Math.max(22, 2 * Math.max(0, ...ln.ids.map(id => rad[id])) + 6); });
+    const room = H - TOP - FOOT, want = L.lanes.map(ln => Math.max(ln.least, 2 * ln.need + 2)), spare = room - want.reduce((t, w) => t + w, 0);
+    if (spare >= 0) L.lanes.forEach((ln, i) => { ln.h = want[i] + spare / L.lanes.length; });
+    else for (;;) { const sum = L.lanes.reduce((t, ln) => t + (ln.h ? 0 : ln.need), 0), free = room - L.lanes.reduce((t, ln) => t + (ln.h || 0), 0), thin = L.lanes.find(ln => !ln.h && !(free * ln.need / sum >= ln.least));
+      if (!thin) { L.lanes.forEach(ln => { ln.h = ln.h || free * ln.need / sum; }); break; } thin.h = thin.least; }
+    L.lanes.forEach(ln => { ln.cy = y + ln.h / 2; y += ln.h; });
+    svg = rSvg('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H, style: 'position:absolute;left:0;top:0;user-select:none' }, host);
+    const text = (s, at) => { const e = rSvg('text', at, svg); e.textContent = s; return e; }, pc = v => (v < 0 ? '−' : '') + Math.abs(+v.toFixed(2)) + '%';
+    if (under) { rSvg('rect', { x: SIDE, y: TOP, width: band, height: H - TOP - FOOT, fill: T.tile }, svg); text('under ' + pc(lo), { x: SIDE, y: H - 8, fill: T.mut, 'font-size': FS, 'font-weight': 500 }); }
+    if (over) { rSvg('rect', { x: W - band, y: TOP, width: band, height: H - TOP - FOOT, fill: T.tile }, svg); text('over ' + pc(hi), { x: W, y: H - 8, 'text-anchor': 'end', fill: T.mut, 'font-size': FS, 'font-weight': 500 }); }
+    for (let i = 0; i <= n; i++) { const v = lo + i * step, x = (x0 + i / n * (x1 - x0)).toFixed(1);
+      rSvg('line', { x1: x, x2: x, y1: TOP, y2: H - FOOT, stroke: Math.abs(v) < 1e-9 ? T.rule : T.grid }, svg);
+      if (!(under && !i) && !(over && i === n)) text(pc(v), { 'data-tick': v, x, y: H - 8, 'text-anchor': 'middle', fill: T.mut, 'font-size': 11 }); }
+    L.lanes.forEach(ln => { const dim = ln.ids.length ? 1 : 0.4;
+      rSvg('line', { x1: SIDE, x2: W, y1: ln.cy.toFixed(1), y2: ln.cy.toFixed(1), stroke: T.grid }, svg);
+      rSvg('rect', { x: 0, y: (ln.cy - 5).toFixed(1), width: 10, height: 10, rx: 3, fill: cityCol(STATE_CITY[ln.st]), opacity: dim }, svg);
+      text(ln.st, { 'data-lane': ln.st, x: 16, y: (ln.cy + 4).toFixed(1), fill: T.ink2, 'font-size': 11, 'font-weight': 700, opacity: dim }); });
+    mid = { line: rSvg('line', { 'data-median': '', y1: TOP - 5, y2: H - FOOT, stroke: T.ink2 }, svg), x: 0, v: 0 };
+    L.lanes.forEach(ln => ln.ids.forEach(id => { cur[id] = { x: 0, y: 0, o: 0, v: 0 };
+      dot[id] = rSvg('circle', { 'data-id': id, r: (rad[id] + RING / 2).toFixed(2), fill: ctx.fills[id], stroke: T.bg, 'stroke-width': RING, opacity: 0, style: 'display:none' }, svg); }));
+    /* the names: ink on a halo of the ground, so one reads across the dots it passes */
+    const tag = (kind, id, weight, size) => ({ kind, id, weight, size, on: null, el: rSvg('text', { 'data-tag': kind, fill: T.ink, 'font-size': size, 'font-weight': weight, stroke: T.bg, 'stroke-width': 3, 'stroke-linejoin': 'round', 'paint-order': 'stroke', style: 'pointer-events:none;display:none' }, svg) });
+    tags = [tag('lead', null, 800, 11.5), tag('lag', null, 700, FS)].concat(ctx.ids.filter(id => R[id].kind === 'capital').map(id => tag('cap', id, 700, FS)));
+    mid.label = rSvg('text', { 'data-median': '', y: 10.5, fill: T.ink2, 'font-size': FS, 'font-weight': 700, stroke: T.bg, 'stroke-width': 3, 'stroke-linejoin': 'round', 'paint-order': 'stroke', style: 'pointer-events:none' }, svg);
+    tip = rTip(host);
+    const leave = () => { if (hot) { dot[hot].setAttribute('stroke', T.bg); dot[hot].setAttribute('stroke-width', RING); } hot = null; tip.hide(); };
+    /* the nearest dot within 8px answers, not only the dot under the pointer: most are 7px across. Among dots the pointer is inside, the smallest */
+    svg.addEventListener('pointermove', e => { if (!now) return; const p = tip.at(e); let id = null, near = 8, size = Infinity;
+      now.ranked.forEach(k => { const c = cur[k], d = Math.max(0, Math.hypot(c.x - p[0], c.y - p[1]) - rad[k]); if (c.o > 0.5 && (d < near || (d === near && rad[k] < size))) { id = k; near = d; size = rad[k]; } });
+      if (!id) return leave(); if (id !== hot) { leave(); hot = id; dot[id].setAttribute('stroke', T.ink); dot[id].setAttribute('stroke-width', 2); }
+      tip.show(rTipHtml(ctx, now.f, id, R[id].pop.toLocaleString('en-AU') + ' people · Place ' + (now.place[id] + 1) + ' of ' + now.f.n), p[0], p[1]); });
+    svg.addEventListener('pointerleave', leave);
+  }
+  function frame(ctx, quick){
+    const f = ctx.frames[ctx.at], R = ctx.regions, W = host.clientWidth, H = host.clientHeight, to = {}, place = {}, ranked = ctx.ids.filter(id => f.v[id] != null).sort((a, b) => f.v[b] - f.v[a]);
+    ranked.forEach((id, i) => { place[id] = i; });
+    L.lanes.forEach(ln => pack(ln, f, ln.h / 2).forEach(p => { to[p.id] = { x: p.x, y: ln.cy + p.y, o: 1, v: f.v[p.id] }; }));
+    const half = ranked.length >> 1, m = ranked.length % 2 ? f.v[ranked[half]] : (f.v[ranked[half - 1]] + f.v[ranked[half]]) / 2, mx = L.x(m * 100), flip = mx + 8 + rWide('Median ' + rFig(ctx, m), 700, FS) > W;
+    /* each name goes where it covers the fewest dots: right of its dot, left, above or below; never over another name or off the chart */
+    const lead = ranked[0], lag = ranked.length > 1 ? ranked[ranked.length - 1] : null, boxes = [];
+    tags.forEach(t => { const id = t.kind === 'lead' ? lead : t.kind === 'lag' ? lag : t.id !== lead && t.id !== lag && to[t.id] ? t.id : null; t.on = null; t.el.style.display = id ? '' : 'none'; if (!id) return;
+      const p = to[id], r = L.rad[id], words = R[id].name + (t.kind === 'cap' ? '' : ' ' + rFig(ctx, f.v[id])), w = rWide(words, t.weight, t.size); let pick = null;
+      [['start', r + 5, 3.7], ['end', -r - 5, 3.7], ['middle', 0, -r - 5], ['middle', 0, r + 12]].forEach((c, i) => { const bx = p.x + c[1] - (c[0] === 'end' ? w : c[0] === 'middle' ? w / 2 : 0), by = p.y + c[2] - 9, box = [bx - 2, by, bx + w + 2, by + 12];
+        const out = box[0] < SIDE - 8 || box[2] > W || box[1] < TOP - 4 || box[3] > H - FOOT + 2, clash = boxes.some(k => box[0] < k[2] && k[0] < box[2] && box[1] < k[3] && k[1] < box[3]);
+        const over = ranked.filter(k => k !== id && to[k].x + L.rad[k] > box[0] && to[k].x - L.rad[k] < box[2] && to[k].y + L.rad[k] > box[1] && to[k].y - L.rad[k] < box[3]).length, cost = over + (clash ? 1000 : 0) + (out ? 5000 : 0) + i * 0.01;
+        if (!pick || cost < pick.cost) pick = { cost, box, anchor: c[0], dx: c[1], dy: c[2] }; });
+      boxes.push(pick.box); t.on = { id, dx: pick.dx, dy: pick.dy }; t.el.setAttribute('text-anchor', pick.anchor); if (t.kind === 'cap') t.el.textContent = words; });
+    const from = {}, ids = ctx.ids.filter(id => to[id] || cur[id].o > 0), m0 = quick || !now ? { x: mx, v: m } : { x: mid.x, v: mid.v };
+    ids.forEach(id => { const c = cur[id], t = to[id] || (to[id] = { x: c.x, y: c.y, o: 0, v: c.v }); if (!(c.o > 0)) { c.x = t.x; c.y = t.y; c.v = t.v; } from[id] = { x: c.x, y: c.y, o: c.o, v: c.v }; });
+    stop(); now = { f, place, ranked }; mid.label.setAttribute('text-anchor', flip ? 'end' : 'start');
+    stop = rGlide(quick ? 0 : ctx.pacing.move, e => {
+      ids.forEach(id => { const a = from[id], b = to[id], c = cur[id], d = dot[id]; for (const p of ['x', 'y', 'o', 'v']) c[p] = a[p] + (b[p] - a[p]) * e;
+        d.style.display = c.o > 0.004 ? '' : 'none'; d.setAttribute('opacity', c.o.toFixed(3)); d.setAttribute('cx', c.x.toFixed(2)); d.setAttribute('cy', c.y.toFixed(2)); });
+      tags.forEach(t => { if (!t.on) return; const c = cur[t.on.id]; t.el.setAttribute('x', (c.x + t.on.dx).toFixed(2)); t.el.setAttribute('y', (c.y + t.on.dy).toFixed(2)); t.el.setAttribute('opacity', c.o.toFixed(3));
+        if (t.kind !== 'cap') t.el.textContent = R[t.on.id].name + ' ' + rFig(ctx, c.v); });
+      mid.x = m0.x + (mx - m0.x) * e; mid.v = m0.v + (m - m0.v) * e; mid.line.setAttribute('x1', mid.x.toFixed(2)); mid.line.setAttribute('x2', mid.x.toFixed(2));
+      mid.label.setAttribute('x', (mid.x + (flip ? -6 : 6)).toFixed(2)); mid.label.textContent = 'Median ' + rFig(ctx, mid.v); });
+  }
+  function dispose(){ stop(); stop = () => {}; if (svg) svg.remove(); if (tip) tip.el.remove(); host = svg = tip = L = mid = now = hot = null; dot = {}; cur = {}; tags = []; }
+  return { label: 'Swarm', needsShow: false, key: 'Dot area: people · named: the capitals, the leader and the laggard', init, frame, dispose };
+})();
 /* ── end design: swarm ── */
 
 /* ── design: ranks ── */
@@ -791,20 +1081,24 @@ $('#rDesign').parentNode.hidden = R_SHOWN.length < 2;   /* one design is no choi
 /* the design picked (?design=bars|states|swarm|ranks|heat; anything else is the bar race); the one drawn now; what it was handed */
 let rDesign = R_SHOWN.includes(QS.get('design')) ? QS.get('design') : 'bars', rLive = null, rCtx = null;
 function rDrop(){ if (rLive) R_DESIGNS[rLive].dispose(); rLive = null; }
+/* A design is built for the chart area as it is when drawn, and with the text widths it measures then. Both can change
+   with nothing asked: a font that arrives after the first draw re-wraps the footnote (the chart area loses a line's
+   height) and changes every width. So the design is drawn again when the chart area changes size or a font lands
+   (an open tooltip is closed first, as before any redraw that no click asked for). */
+let rSized = '';
+const rSizeNow = () => $('#rChart').clientWidth + ' x ' + $('#rChart').clientHeight;
+function rAgain(font){ if (VIEW === 'regions' && rLive && $('#rChart').clientWidth && (font || rSizeNow() !== rSized)) { closeTips(); drawRegions(); } }
+new ResizeObserver(() => rAgain()).observe($('#rChart'));
+if (document.fonts) document.fonts.addEventListener('loadingdone', () => rAgain(true));
 
 /* the shared chrome for a year (the large year, the play line, the count, the strip), then the design draws it */
 function rShowFrame(i, quick){
   rAt = Math.max(0, Math.min(rFrames.length - 1, i)); const f = rFrames[rAt], D = R_DESIGNS[rDesign];
-  rCtx.at = rAt; D.frame(rCtx, !!quick);
-  const shown = D.needsShow && rShow !== 'all' ? Math.min(+rShow, f.n) : f.n, y = $('#rYear');
-  if (y.textContent !== f.label) {
-    /* "Aug 2026": the month small above the year */
-    const bits = f.label.split(' '); y.textContent = bits[bits.length - 1];
-    if (bits.length > 1) { const s = document.createElement('small'); s.textContent = bits[0] + ' '; y.prepend(s); }
-    y.classList.remove('tick'); if (!quick) { void y.offsetWidth; y.classList.add('tick'); }
-  }
+  rCtx.at = rAt; const drew = D.frame(rCtx, !!quick);   /* a number only from a design that shows some of the regions */
+  const shown = D.needsShow && rShow !== 'all' ? Math.min(+rShow, f.n) : f.n;
+  rYearInto($('#rYear'), f.label, quick);
   $('#rRange').value = rAt;
-  $('#rCount').textContent = (shown < f.n ? 'Top ' + shown + ' of ' + f.n : 'All ' + f.n) + (f.n === 1 ? ' region' : ' regions') + ' with figures';
+  $('#rCount').textContent = (drew < f.n ? drew + ' of the ' + f.n : shown < f.n ? 'Top ' + shown + ' of ' + f.n : 'All ' + f.n) + (f.n === 1 ? ' region' : ' regions') + ' with figures';
   document.querySelectorAll('#rStrip div').forEach((d, k) => d.classList.toggle('now', k === rAt));
   document.querySelectorAll('#rTicks button').forEach((b, k) => { const on = k === rAt; b.classList.toggle('now', on); b.setAttribute('aria-current', on ? 'true' : 'false'); });
 }
@@ -864,7 +1158,7 @@ function drawRegions(){
     tokens: { bg: tok('--bg'), ink: tok('--ink'), ink2: tok('--ink2'), mut: tok('--mut'), grid: tok('--grid'), rule: tok('--rule'), tile: tok('--tile'), teal: tok('--teal') },
     get pacing(){ return R_PACE[rSpeed]; } };
   if (rLive && rLive !== rDesign) R_DESIGNS[rLive].dispose();   /* another design was up: it goes first */
-  rLive = rDesign; D.init($('#rChart'), rCtx); $('#rKey').textContent = D.key || ''; $('#rYear').hidden = D.year === false;
+  rLive = rDesign; rSized = rSizeNow(); D.init($('#rChart'), rCtx); $('#rKey').textContent = D.key || ''; $('#rYear').hidden = D.year === false;
   const keep = was ? rFrames.findIndex(f => f.m.slice(0, 4) === was) : -1;
   rShowFrame(keep >= 0 ? keep : was && was > rFrames[n - 1].m ? n - 1 : 0, true);
 }
