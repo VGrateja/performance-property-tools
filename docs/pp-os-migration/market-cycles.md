@@ -88,7 +88,7 @@ from 2007, speed, the year row, "Who led each year") plus six dropdowns:
 | Market | All · Smooth · Workforce · Not typed | `market=smooth\|workforce\|untyped` |
 | Area | All · Capitals · Regional | `area=capitals\|regional` |
 | People | All sizes · 1M+ · 250k–1M · 100k–250k · 50k–100k · 25k–50k · Under 25k | `pop=1m\|250k\|100k\|50k\|25k\|small` |
-| Show | Top 10 (default) · Top 20 · Top 50 · All | `show=10\|20\|50\|all` |
+| Show | Top 10 · Top 20 · Top 50 · All (default from 2026-12-02; Top 10 until then) | `show=10\|20\|50\|all` |
 | Design (right of the first row) | Bar race (default) · State panels · Swarm · Map · Rank lines · Heatmap | `design=bars\|states\|swarm\|map\|ranks\|heat` |
 
 `mode`, `years`, `growth`, `type`, `speed`, `play`, `theme` and `embed` work as on the capitals view. Every region
@@ -863,3 +863,9 @@ by side.
   removed design opens the Bar race. Checks: `node scratch/_mc-regions/two-designs/check-two-designs.mjs`, and
   `check-regions`, `_mc-check` and `_mc-present-check` as before. pp-os: the port of Regional growth takes these two
   designs only; see "What the port needs".
+- 2026-12-02, Show opens on All (Van: "For regional growth, make it default showing all in Show"). **Regional growth
+  opens with Show on All**; `?show=10|20|50` still pick a top, and any other value, or none, is All. So a link or a
+  deck embed with no `show=` now draws every region with a figure (up to 100 on the first list: the thin-bar layout,
+  names for the leader and the capitals). The Swarm never used Show. Check:
+  `node scratch/_mc-regions/two-designs/check-show-default.mjs`. pp-os: work item 103 (PR #1262) takes the same
+  default.
