@@ -66,6 +66,14 @@ in `forge_cl_suburbs` and the page picks it up.
 
 ## Regional growth (`?view=regions`, 2026-11-27)
 
+**Two designs from 2026-12-02: the Bar race and the Swarm.** Van, of the six samples: "keep the bar and swarm samples
+and remove the others". State panels, Map, Rank lines and Heatmap are gone from the page, with everything only they
+used: the growth colour scale (`rScale`, `rScaleKey`, its nine tokens a ground and `--land`), `rNote`, the style
+rules `.cy-rnote`, `.cy-states.pick` and `.cy-syear`, the registry options `showNote`, `year` and `states`, a
+frame's returned count, `assets/geo/au-regions.json` and `scripts/build-region-map.mjs`. A link that still says
+`design=states|map|ranks|heat` opens the Bar race. What is written below about those four is the record of what was
+tried; git has the code (`f3f1ec1` is the last commit with all six).
+
 Asked by Saskia via Van for Davie: the "which capital is ahead" race with the top 100 regions by population,
 filterable by population, smooth v workforce and capital v regional. Saskia: urban areas (SUA) for the bigger
 regions, then the biggest councils not inside the SUAs already included. Hub first; OS later.
@@ -238,6 +246,8 @@ when the NT history is short.
 
 ### The capitals race's order, State panels and Swarm (2026-11-30, phase 2)
 
+_State panels was removed on 2026-12-02; the capitals race's order and the Swarm stand._
+
 Phase 2 of three, for the same Thursday; Van: "you don't need to use a bar", and his own idea, "two or three [races]
 based on region or states". Hub only, not committed.
 
@@ -355,6 +365,8 @@ canvas each time, because a width kept from before the font arrived is the fallb
 charts have no such redraw (their footnotes are a line or two and were not seen to shift).
 
 ### Map, Rank lines and Heatmap (2026-11-30, phase 3)
+
+_All three were removed on 2026-12-02. This section is history._
 
 Van: "you don't need to use a bar, look online and see if there's other way to visualize this"; "make them look
 good, pleasing to eyes and something eye catching". Three more designs, so the dropdown now offers six and nothing is
@@ -525,27 +537,19 @@ go in at the full slide (`EMBED_KINDS` entries with `full: true`, 1280 x 720).
   each monthly rebuild, hub first) and the region frames (`rFramesFor`), with the half-year rounding of custom periods.
 - From 2026-11-30: the eight state colours (two sets, one per ground, as tokens; the capitals view takes them too), the
   regional pacing (`R_PACE`, move then hold, `cubicOut`), the page's own ranking of the bars (do not port
-  `realtimeSort`: it misplaces falls), Top 50 / All, and the design registry with its `?design=` values, so the four
-  designs still to come port as one block each.
+  `realtimeSort`: it misplaces falls), Top 50 / All, and the design registry with its `?design=` values
+  (`bars`, `swarm`).
 - From phase 2 (2026-11-30): the capitals race's own ranking (the same rule as the bar race: sort by the figure, a
-  place axis, items keyed by the capital, the names on a second series); **State panels** and **Swarm** as one block
-  each plus the kit they share (`rSvg`, `rGlide`, `rTip`, `rTipHtml`, `rFig`, `rWide`, `rNice`, `rYearInto`) and the
-  two style rules `.cy-rtip` and `.cy-syear`. They need no chart library: plain SVG the size of the chart area, moved
-  by one animation-frame loop. In React they port most simply as one component each that owns an SVG ref and keeps
-  the hub's imperative `init` / `frame` / `dispose` (the per-frame work sets attributes on about 50 rows or 200 dots;
-  re-rendering them through state every animation frame would be slower and would change the easing). Rules worth
-  tests in a contracts module, with no DOM: the tile capacities and each tile's leaders, the one scale and the
-  broken-bar rule (State panels); the fixed scale with its margins, the placing of dots in a lane, and the lane
-  heights (Swarm). Text widths come from `echarts.format.getTextRect` in the hub; any canvas `measureText` does.
-- From phase 3 (2026-11-30): **Map**, **Rank lines** and **Heatmap** as one block each, plus `rScale`, `rScaleKey`,
-  `rNote`, the nine scale tokens and `--land` on both grounds, the style rules `.cy-rnote` and `.cy-states.pick`, and
-  the registry's `showNote` and `states`. The Map needs `assets/geo/au-regions.json` served as a static asset (copy it
-  with `scripts/build-region-map.mjs`, which is self-contained and reads only the ABS map service) and the ABS credit
-  it already has in the footnote. All three keep the imperative `init` / `frame` / `dispose` and need no chart
-  library; the Heatmap paints a canvas. Rules worth tests in a contracts module, with no DOM: the scale's steps and
-  classes (including the too-few-falls case and the 0% class); the projection and which regions fall in the corner;
-  a dot's radius; the top N per year, each region's place and the band's scale; the heatmap's row order and group
-  heights. The name-seating rule (the Map) is geometry over measured text and is easiest ported as it stands.
+  place axis, items keyed by the capital, the names on a second series); the **Swarm** as one block plus its kit
+  (`rSvg`, `rGlide`, `rTip`, `rTipHtml`, `rFig`, `rWide`, `rNice`, `rYearInto`) and the style rule `.cy-rtip`.
+  It needs no chart library: plain SVG the size of the chart area, moved by one animation-frame loop. In React it
+  ports most simply as one component that owns an SVG ref and keeps the hub's imperative `init` / `frame` /
+  `dispose` (the per-frame work sets attributes on about 200 dots; re-rendering them through state every animation
+  frame would be slower and would change the easing). Rules worth tests in a contracts module, with no DOM: the fixed
+  scale with its margins, the placing of dots in a lane, and the lane heights. Text widths come from a canvas
+  `measureText`. (State panels, which shared this kit, was removed on 2026-12-02.)
+- Phase 3 (Map, Rank lines, Heatmap) is not ported: all three were removed on 2026-12-02, with the growth colour
+  scale and the map file.
 
 ## Checks (hub, in `scratch/`)
 
@@ -590,11 +594,7 @@ by side.
 
 - Inserting the embed into a real deck and presenting it (needs an editor account; the check does not write to a deck).
 - How an embed behaves in a deck's PDF or JPG export.
-- The Map on the live site (phase 3): the checks ran on the local server only. After the first deploy with
-  `assets/geo/au-regions.json` in it, pick Map once on the live page and once in a deck embed. Without the file the
-  chart area says "The map could not be loaded" and every other design still works.
-- The three phase 3 designs with a keyboard alone: their tooltips answer to the pointer only (as State panels and
-  Swarm), and the state key's chips under Rank lines take a click, not a key.
+- The Swarm with a keyboard alone: its tooltip answers to the pointer only.
 
 ## Changelog
 
@@ -854,3 +854,12 @@ by side.
   nearest two colours are 13.3 apart on the dark ground and 12.7 on the light, from 6.4 and 8.1. Details in "Growth as
   a colour" above. Checks: `node scratch/_mc-regions/check-phase3.mjs` (its list of the scale's colours), and the rest
   as before. pp-os: none of this is ported; see "What the port needs".
+- 2026-12-02, two designs (Van, of the six samples: "For regional growth, keep the bar and swarm samples and remove the
+  others. Then copy it to OS."). **Regional growth offers the Bar race and the Swarm; State panels, Map, Rank lines
+  and Heatmap are removed**, with what only they used: `rScale`, `rScaleKey` and the eighteen scale tokens, `--land`,
+  `rNote`, `.cy-rnote`, `.cy-states.pick`, `.cy-syear`, the registry's `showNote`, `year` and `states`, a frame's
+  returned count, `assets/geo/au-regions.json` and `scripts/build-region-map.mjs`. The Bar race, the Swarm, the
+  filters, the lists, the pacing, the state colours and the capitals views are untouched. A `design=` value of a
+  removed design opens the Bar race. Checks: `node scratch/_mc-regions/two-designs/check-two-designs.mjs`, and
+  `check-regions`, `_mc-check` and `_mc-present-check` as before. pp-os: the port of Regional growth takes these two
+  designs only; see "What the port needs".
