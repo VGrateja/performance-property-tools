@@ -171,6 +171,8 @@ body.cy-presenting.cy-idle .cy-presbar{opacity:0;pointer-events:none}
 .cy-pick select:focus-visible{outline:2px solid var(--teal);outline-offset:1px}
 .cy-pick select:disabled{opacity:.45;cursor:not-allowed}
 .cy-pick.end{margin-left:auto;margin-right:0}
+.cy-pick.end + .cy-pick{margin-right:0}   /* a pick after the end one sits at the row's end too (Design, after Always name) */
+#rName{width:136px}   /* Always name lists every region: as wide as its longest name, it would push the row off the chart; no label beside it, so the row still fits with Custom's years box */
 /* the year, large and faint behind the plot (the chart's canvas is clear, so the bars pass in front); it steps up as it turns */
 .cy-chart>#rChart{z-index:1}
 .cy-year.cy-ryear{right:6px;bottom:22px;z-index:0;font-size:136px;letter-spacing:-.03em;opacity:.09;font-variant-numeric:normal;text-align:right;white-space:nowrap}
@@ -257,7 +259,8 @@ body.cy-presenting.cy-idle .cy-presbar{opacity:0;pointer-events:none}
           <div class="cy-seg" id="rSeg" role="group" aria-label="Period"><button type="button" data-mode="roll75">7.5 years</button><button type="button" data-mode="roll9" class="on">9 years</button><button type="button" data-mode="roll">10 years</button><button type="button" data-mode="long">Long term</button><button type="button" data-mode="custom">Custom</button></div>
           <span class="cy-custom" id="rCustom" hidden><input id="rYears" type="text" inputmode="decimal" autocomplete="off" value="10" aria-label="Custom period in years, 1 to 30, to the half year" title="Any period from 1 to 30 years, to the half year. Press Enter to apply">years</span>
           <div class="cy-seg" id="rMeasure" role="group" aria-label="Growth shown"><button type="button" data-total="0">Yearly</button><button type="button" data-total="1" class="on">Total capital growth</button></div>
-          <label class="cy-pick end">Design<select id="rDesign" aria-label="Chart design"></select></label>
+          <label class="cy-pick end"><select id="rName" aria-label="Always name a region"></select></label>
+          <label class="cy-pick">Design<select id="rDesign" aria-label="Chart design"></select></label>
         </div>
         <div class="cy-ctl">
           <label class="cy-pick">Regions<select id="rList" aria-label="Regions"><option value="top">Top 100 urban areas</option><option value="mixed">Urban areas 50k+, then councils</option><option value="all">All urban areas, then councils (200)</option></select></label>
@@ -602,7 +605,8 @@ function setSpeed(s){
    The row holds every June and December, the latest month and the month six from it, so a custom period rounds to the
    half year. ?list=top|mixed|all ?price=councils|suburbs ?market=smooth|workforce|untyped ?area=capitals|regional
    ?pop=1m|250k|100k|50k|25k|small ?show=10|20|50|all preset the filters; ?design=bars|swarm the way it is
-   drawn (the designs, below); ?mode ?years ?growth ?type ?speed ?play as for capitals. */
+   drawn (the designs, below); ?name=<region id> a region the bar race names every year (Always name; David,
+   2026-12-03: Port Hedland, sua5010); ?mode ?years ?growth ?type ?speed ?play as for capitals. */
 let R = null, rLoading = null, rIdx = {}, rFill = {};
 const R_BANDS = [['all', 'All sizes', 0, Infinity], ['1m', '1M+', 1e6, Infinity], ['250k', '250k–1M', 250e3, 1e6], ['100k', '100k–250k', 100e3, 250e3], ['50k', '50k–100k', 50e3, 100e3], ['25k', '25k–50k', 25e3, 50e3], ['small', 'Under 25k', 0, 25e3]];
 const R_MARKET = { smooth: 'smooth', workforce: 'workforce', untyped: 'none' };
@@ -611,6 +615,7 @@ const halfYear = v => Math.round(v * 2) / 2;
 let rList = ['mixed', 'all'].includes(QS.get('list')) ? QS.get('list') : 'top', rPrice = QS.get('price') === 'suburbs' ? 'sub' : 'lga';
 let rMarket = R_MARKET[QS.get('market')] || 'all', rArea = ['capitals', 'regional'].includes(QS.get('area')) ? QS.get('area') : 'all';
 let rPop = R_BANDS.some(b => b[0] === QS.get('pop')) ? QS.get('pop') : 'all', rShow = ['10', '20', '50'].includes(QS.get('show')) ? QS.get('show') : 'all';   /* opens on All (Van, 2026-12-02); until then Top 10 */
+let rName = QS.get('name') || '';   /* Always name: a region id, or '' for none; checked against the regions once they load */
 let rCustom = yearsOk(halfYear(QS_YEARS)) ? halfYear(QS_YEARS) : 10;
 let rMode = yearsOk(halfYear(QS_YEARS)) ? 'custom' : ['roll', 'roll75', 'roll9', 'long'].includes(QS.get('mode')) ? QS.get('mode') : 'roll9';
 let rTotal = QS.get('growth') !== 'yearly' && rMode !== 'long', rType = QS.get('type') === 'unit' ? 'U' : 'H';
@@ -755,14 +760,15 @@ R_DESIGNS.bars = (() => {
     const nameW = thin ? 0 : cols === 2 ? 180 : 204, rankW = thin ? 30 : 0, right = thin ? (cols === 2 ? 116 : 150) : cols === 2 ? 46 : 66;
     const bar = thin ? Math.max(1, band - 1) : Math.max(3, Math.min(24, Math.round(band * 0.7), band - 2)), fs = thin ? 10.5 : Math.max(9.5, Math.min(13, Math.floor(band * 0.82 * 2) / 2));
     const step = rows >= 80 ? 25 : 10, fig = x => { const t = Math.abs(x).toFixed(ctx.total ? 0 : 1); return (x < 0 && +t ? '−' : '') + t + '%'; };
-    L = { cap, thin, cols, fs }; api.key = thin ? 'Named: the leader and the capital cities' : 'Dot and heavier name: a capital city';
+    L = { cap, thin, cols, fs, fig, rows, top, band, width: Math.round(colW - nameW - rankW - right), lefts: [], pinAt: -1 };
+    api.key = thin ? (ctx.name ? 'Named: the leader, the capital cities and ' + ctx.regions[ctx.name].name : 'Named: the leader and the capital cities') : 'Dot and heavier name: a capital city';
     /* a name too long for its room (St Georges Basin–Sanctuary Point, alone on the lists) is set a little smaller, whole, instead of cut short */
     const long = {}; let small = fs;
     if (!thin) ctx.ids.forEach(id => { const w = echarts.format.getTextRect(ctx.regions[id].name, '600 ' + fs + 'px Montserrat').width; if (w > nameW - 12) { long[id] = 1; small = Math.min(small, Math.floor(fs * (nameW - 12) / w * 2) / 2); } });
     const grid = [], xAxis = [], yAxis = [], series = [], graphic = [], places = Array.from({ length: Math.max(ctx.ids.length, rows * cols) }, (_, k) => k + 1);
     for (let c = 0; c < cols; c++) {
-      const left = Math.round(c * (colW + gap) + nameW + rankW);
-      grid.push({ left, top, width: Math.round(colW - nameW - rankW - right), height: band * rows });
+      const left = Math.round(c * (colW + gap) + nameW + rankW); L.lefts.push(left);
+      grid.push({ left, top, width: L.width, height: band * rows });
       /* two columns of names: each says which places it holds */
       if (!thin && cols === 2) graphic.push({ type: 'text', silent: true, x: left - 9, y: top - 14, style: { text: 'Places ' + (c * rows + 1) + ' to ' + (c * rows + rows), fill: T.mut, fontFamily: 'Montserrat', fontSize: 9.5, fontWeight: 600, align: 'right' } });
       /* x<c>: the growth scale; k<c>: an unseen 0 to 1 scale that pins the names to the left edge whatever the growth scale does */
@@ -776,7 +782,8 @@ R_DESIGNS.bars = (() => {
         label: { show: !thin, position: 'right', distance: 6, valueAnimation: true, color: T.ink, fontFamily: 'Montserrat', fontWeight: 600, fontSize: fs,
           rich: { n: { color: T.ink2, fontWeight: 600, fontSize: fs, fontFamily: 'Montserrat' } },
           formatter: p => p.data.none ? '' : (thin ? '{n|' + p.data.tag + '}  ' : '') + fig(p.value) },
-        labelLayout: thin ? { hideOverlap: true } : undefined });
+        /* the region named always (L.pinAt, its place this year) is never hidden by a label that overlaps it */
+        labelLayout: thin ? p => ({ hideOverlap: p.dataIndex !== L.pinAt }) : undefined });
       if (!thin) series.push({ id: 'n' + c, type: 'bar', xAxisIndex: 2 * c + 1, yAxisIndex: c, barWidth: bar, barGap: '-100%', data: [], silent: true, itemStyle: { color: 'transparent' }, emphasis: { disabled: true },
         label: { show: true, position: 'left', distance: rankW + 9, width: nameW - 12, overflow: 'truncate', color: T.ink2, fontFamily: 'Montserrat', fontWeight: 600, fontSize: fs,
           /* every piece carries its own alignment and type: in a label of several pieces ECharts does not hand the label's down */
@@ -804,10 +811,20 @@ R_DESIGNS.bars = (() => {
        otherwise flatten every other year. About five steps (three in a half-width column), each a round figure. */
     const vis = ranked.slice(0, L.cap), hi = f.v[vis[0]] * 100, lo = Math.min(0, f.v[vis[vis.length - 1]]) * 100, iv = nice(Math.max(hi - lo, 1) / (L.cols === 2 ? 3 : 5));
     const x = { min: lo < 0 ? Math.floor(lo / iv) * iv : 0, max: Math.ceil((Math.max(hi, 0) + 0.5) / iv) * iv, interval: iv, axisLabel: { showMinLabel: lo >= 0 } };
+    /* Always name (ctx.name), thin bars: that region's label shows every year it has a figure, and the leader's or a
+       capital's label that would sit on it this year is left off (worked out from where each label will rest). */
+    const pin = L.thin && ctx.name && f.v[ctx.name] != null ? ctx.name : '';
+    L.pinAt = pin ? order.indexOf(pin) : -1;
+    const box = id => { const k = order.indexOf(id), c = Math.floor(k / L.rows), v = f.v[id] * 100, h = L.fs * 1.5;
+      const x0 = L.lefts[c] + (Math.max(v, 0) - x.min) / (x.max - x.min) * L.width + 6, y0 = L.top + (k - c * L.rows + 0.5) * L.band - h / 2;
+      return [x0, y0, x0 + echarts.format.getTextRect(ctx.regions[id].name + '  ' + L.fig(v), '800 ' + (L.fs + 1.5) + 'px Montserrat').width, y0 + h]; };
+    const pinBox = pin ? box(pin) : null;
+    const clear = id => { if (!pinBox) return true; const b = box(id); return b[2] <= pinBox[0] || b[0] >= pinBox[2] || b[3] <= pinBox[1] || b[1] >= pinBox[3]; };
     /* a capital: an ink dot and its name in ink, heavier (the names series); the leader: its figure heavier and a touch
-       larger. Thin bars: only the leader and the capitals carry a label at all (a bar with none must not hide a neighbour's). */
+       larger. Thin bars: only the leader, the capitals and the region named always carry a label at all (a bar with none
+       must not hide a neighbour's). */
     const bars = order.map((id, k) => { const d = item[id], cap = ctx.regions[id].kind === 'capital', lead = k === 0 && !d.none;
-      if (L.thin && !d.none && (lead || cap)) { d.tag = ctx.regions[id].name; d.label = { show: true }; }
+      if (L.thin && !d.none && (id === pin || ((lead || cap) && clear(id)))) { d.tag = ctx.regions[id].name; d.label = { show: true }; }
       if (lead) d.label = Object.assign(d.label || {}, { fontWeight: 800, fontSize: L.fs + 1.5 });
       return d; });
     const names = order.map(id => ({ id, value: 0, none: f.v[id] == null }));
@@ -816,7 +833,7 @@ R_DESIGNS.bars = (() => {
     rChart.setOption({ animationDuration: ms, animationDurationUpdate: ms, xAxis, series });
   }
   function dispose(){ if (rChart) { try { rChart.dispatchAction({ type: 'hideTip' }); } catch (e) {} rChart.dispose(); rChart = null; } L = now = null; }
-  const api = { label: 'Bar race', needsShow: true, key: '', init, frame, dispose };
+  const api = { label: 'Bar race', needsShow: true, names: true, key: '', init, frame, dispose };
   return api;
 })();
 /* ── end design: bars ── */
@@ -1021,9 +1038,14 @@ function drawRegions(){
   $('#rList').value = rList; $('#rPrice').value = rPrice; $('#rMarket').value = rMarket; $('#rArea').value = rArea; $('#rPop').value = rPop; $('#rShow').value = rShow; $('#rDesign').value = rDesign;
   /* a control that means nothing for the design picked is switched off, and says why */
   $('#rShow').disabled = !D.needsShow; $('#rShow').title = $('#rShow').parentNode.title = D.needsShow ? '' : 'Show has no effect on ' + D.label;
+  $('#rName').disabled = !D.names; $('#rName').title = $('#rName').parentNode.title = D.names ? 'Name this region every year, with Show on All' : 'Always name has no effect on ' + D.label;
   $('#rKey').textContent = '';
   if (!R) { rLoad(); return; }
   rIds = rEntrants();
+  /* Always name: this list's regions but the capitals (the bar race names those already), by name */
+  $('#rName').replaceChildren(new Option('Always name…', ''), ...rIds.filter(id => R.regions[id].kind !== 'capital').sort((a, b) => R.regions[a].name.localeCompare(R.regions[b].name))
+    .map((id, k, all) => new Option(R.regions[id].name + (all.some(o => o !== id && R.regions[o].name === R.regions[id].name) ? ' · ' + R.regions[id].st : ''), id)));   /* the state only where two share a name */
+  $('#rName').value = rIds.includes(rName) ? rName : '';
   const was = rFrames.length ? rFrames[rAt].m.slice(0, 4) : null;   /* the year on screen, kept across a switch */
   rFrames = rIds.length ? rFramesFor(rIds) : [];
   const band = R_BANDS.find(b => b[0] === rPop), bits = [];
@@ -1049,7 +1071,7 @@ function drawRegions(){
   $('#rStripYears').innerHTML = rFrames.map((f, k) => '<span>' + (k === n - 1 || +f.m.slice(0, 4) % 5 === 0 ? "'" + f.m.slice(2, 4) : '') + '</span>').join('');
   $('#rRange').max = n - 1;
   $('#rTicks').innerHTML = rFrames.map((f, k) => '<button type="button" data-k="' + k + '" style="left:calc(8px + (100% - 16px) * ' + (n > 1 ? k / (n - 1) : 0) + ')" aria-label="Jump to ' + f.label + '" title="' + f.label + '">&#39;' + f.m.slice(2, 4) + '</button>').join('');
-  rCtx = { ids: rIds, frames: rFrames, at: 0, fills: rFill, total, show: rShow, regions: R.regions, figure: v => rFig({ total }, v),   /* as rFig: a fall that rounds to nothing is "0%" in a tooltip too, not "−0%" */
+  rCtx = { ids: rIds, frames: rFrames, at: 0, fills: rFill, total, show: rShow, regions: R.regions, name: $('#rName').value, figure: v => rFig({ total }, v),   /* as rFig: a fall that rounds to nothing is "0%" in a tooltip too, not "−0%" */
     measure: total ? 'total growth over ' + span : w ? 'a year over ' + span : 'a year since its first record',
     tokens: { bg: tok('--bg'), ink: tok('--ink'), ink2: tok('--ink2'), mut: tok('--mut'), grid: tok('--grid'), rule: tok('--rule'), tile: tok('--tile'), teal: tok('--teal') },
     get pacing(){ return R_PACE[rSpeed]; } };
@@ -1170,7 +1192,7 @@ $('#rYears').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preve
 $('#rYears').addEventListener('change', rApplyYears);
 $('#rType').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; rType = b.dataset.type; rPlay(false); drawRegions(); });
 $('#rMeasure').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled) return; rTotal = b.dataset.total === '1'; rPlay(false); drawRegions(); });
-const R_PICK = { rList: v => { rList = v; }, rPrice: v => { rPrice = v; }, rMarket: v => { rMarket = v; }, rArea: v => { rArea = v; }, rPop: v => { rPop = v; }, rShow: v => { rShow = v; }, rDesign: v => { rDesign = v; } };
+const R_PICK = { rList: v => { rList = v; }, rPrice: v => { rPrice = v; }, rMarket: v => { rMarket = v; }, rArea: v => { rArea = v; }, rPop: v => { rPop = v; }, rShow: v => { rShow = v; }, rName: v => { rName = v; }, rDesign: v => { rDesign = v; } };
 Object.keys(R_PICK).forEach(k => $('#' + k).addEventListener('change', e => { R_PICK[k](e.target.value); rPlay(false); drawRegions(); }));
 $('#rPlay').addEventListener('click', () => rPlay(!rTimer));
 $('#rSpeed').addEventListener('click', e => { const b = e.target.closest('button'); if (b) rSetSpeed(b.dataset.speed); });

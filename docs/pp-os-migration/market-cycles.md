@@ -880,3 +880,12 @@ by side.
   differences). The footer's source now reads "Smooth and workforce: Performance Property Research." Check:
   `node scratch/_mc-regions/check-types-1203.mjs` (page counts per list and Market choice = the row; Not typed empty).
   pp-os: data only. `sync-from-hub` carries the row's types; the OS footer takes the same wording.
+- 2026-12-03: Regional growth, **Always name** (David, via Van: "an option for the rolling regional horse race chart
+  to have port hedland labelled the whole time"). A dropdown in the first row, before Design (no label beside it; its
+  first entry reads "Always name…"), lists the list's regions but the capitals, by name (the state only where two
+  share a name); the address carries it as `?name=<region id>` (Port Hedland is `sua5010`). Bar race with thin bars
+  (Show on All): that region's label shows in every year it has a figure and is never hidden by an overlapping label;
+  the leader's or a capital's label that would sit on it that year is left off (worked out from where each label
+  rests). The key reads "Named: the leader, the capital cities and <region>". Other Show settings already name every
+  bar on screen; Swarm switches the dropdown off and says why. OS: Market Cycles' Regional growth needs the same
+  option, and the deck embed's carried parameters (work item 109's list) need `name`.
