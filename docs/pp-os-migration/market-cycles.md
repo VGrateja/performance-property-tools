@@ -869,3 +869,14 @@ by side.
   names for the leader and the capitals). The Swarm never used Show. Check:
   `node scratch/_mc-regions/two-designs/check-show-default.mjs`. pp-os: work item 103 (PR #1262) takes the same
   default.
+- 2026-12-03, smooth and workforce for every region (Saskia's list, sent by Van: "Here is the list from Saskia").
+  Before, only the regions holding one of the 36 Runway v Demand markets had a type (32 of each list), so Market =
+  Smooth or Workforce left most regions out. **Every region of all three lists now has a type** (Top 100: 64 smooth,
+  36 workforce; 50k+ then councils: 71 / 29; All 200: 138 / 62); none was changed from its market type, and Saskia
+  flagged Bundaberg and Tamworth (both workforce) to review. Her labels live in
+  `scratch/_mc-regions/region-types-saskia.json` (gitignored, like the build's other inputs), applied by
+  `build-cl-region-history.mjs` after the market types; the live row was patched type-only
+  (`scratch/ppa-tools-cycles/region-types-1203.mjs`, guarded, backed up) and a build dry run gives the same types (0
+  differences). The footer's source now reads "Smooth and workforce: Performance Property Research." Check:
+  `node scratch/_mc-regions/check-types-1203.mjs` (page counts per list and Market choice = the row; Not typed empty).
+  pp-os: data only. `sync-from-hub` carries the row's types; the OS footer takes the same wording.

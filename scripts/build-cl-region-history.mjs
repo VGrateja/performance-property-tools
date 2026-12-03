@@ -23,7 +23,8 @@
 //                                 as she put it; the SUAs alone are 102, so 100 leaves no room)
 //     data.regions[id] = { name, kind: 'capital'|'sua'|'lga', st, pop, type, city?, v? }
 //       pop   ABS estimated resident population, latest year (SUA = sum of its SA2s)
-//       type  'smooth' | 'workforce' | null, from the 36 Runway v Demand markets
+//       type  'smooth' | 'workforce' | null, from the 36 Runway v Demand markets, then
+//             Saskia's labels for the rest (scratch/_mc-regions/region-types-saskia.json)
 //       city  capitals only: the page draws them from cl_capital_history + the Forge's
 //             capital rows, exactly as on Rolling capital growth (so no v here)
 //       v     { lga: {H, U}, sub: {H, U} }: one value per data.months entry, in $100,
@@ -357,6 +358,18 @@ for (const [id, list] of Object.entries(claims)) {
   list.sort((a, b) => b[2] - a[2]); regions[id].type = list[0][1]; regions[id].markets = list.map(x => x[0]);
   if (new Set(list.map(x => x[1])).size > 1) typeNotes.push(regions[id].name + ': markets disagree (' + list.map(x => x[0] + ' ' + x[1]).join(', ') + '); took ' + list[0][0] + "'s");
 }
+/* Saskia's labels for the rest (her sheet, 2026-12-03): [name, state, U|L, Smooth|Workforce] per list. Kept out
+   of the repo with the other inputs, so a run without the file keeps only the market types above. */
+const TYPES_FILE = join(ROOT, 'scratch', '_mc-regions', 'region-types-saskia.json');
+if (existsSync(TYPES_FILE)) {
+  const lab = JSON.parse(readFileSync(TYPES_FILE, 'utf8')), lists = { top, mixed, all }; let n = 0;
+  for (const tab of Object.keys(lists)) for (const [name, st, k, t] of lab[tab] || []) {
+    const id = lists[tab].find(i => regions[i].name === name && regions[i].st === st && regions[i].kind === (k === 'U' ? 'sua' : 'lga'));
+    if (!id) { typeNotes.push(name + ' (' + st + '): Saskia label, region not in the ' + tab + ' list'); continue; }
+    regions[id].type = String(t).toLowerCase(); n++;
+  }
+  log('types: ' + n + ' labels from ' + TYPES_FILE);
+} else log('types: no ' + TYPES_FILE + ', market types only');
 for (const r of Object.values(regions)) if (!r.type) r.type = null;
 
 // ── 6. the two measures, chained over MONTHS ──────────────────────────────────
