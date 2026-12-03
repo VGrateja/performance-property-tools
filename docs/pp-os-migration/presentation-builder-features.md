@@ -73,3 +73,13 @@ other chart slides read yearly snapshots and stay yearly for now. See `chart-qua
   (without the fix Enter repeats 7), with it 8); deleting a line renumbers 1-7). pp-os: OS's editor
   (`components/presentations/rich-text.tsx`) edits the same stored HTML in a contenteditable, so Enter
   should repeat the marker there too — the OS port takes the same renumber-on-input.
+- 2026-12-03 — PDF/JPG export no longer ships empty chart boxes (Van: "stop the empty-chart PDF problem on page
+  8 at the source"). The exporter shot each page a fixed 180ms after `renderSlide`, but the page only swaps in on
+  a 120ms timer and a chart mounts on the frame after that, so slow frames (a busy tab, e.g. the page after the
+  embed pages) or a hidden tab (no frames) lost the race; the Syndicates Launch Night PDF had page 8's chart
+  empty. `_presSlideSettled` now waits for the swap (slide opacity back to 1), then for every chart overlay on the
+  page to have its controller (5s cap), and a chart mounts on a timer instead of `requestAnimationFrame` when
+  `document.hidden`. Check: `scratch/_verify-pres-export-chart-mount.mjs` (slow frames, hidden tab, and a real
+  10-page PDF export: red before, green after). pp-os: OS downloads decks through its own print page
+  (`presentations/[deckKey]/print`), not this exporter, so there is nothing to port unless an OS PDF shows the
+  same empty chart.

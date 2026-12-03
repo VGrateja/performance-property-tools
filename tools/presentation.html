@@ -12896,10 +12896,13 @@ function buildOverlayEl(o) {
        two, so late slides came up as an empty chart box with no error, no
        controller and no way to recover short of a reload. Retrying costs a
        few frames on the slides that were already fine and fixes the rest.
-       ~60 frames ≈ 1s, then give up so a genuinely orphaned host can't spin. */
+       ~60 frames ≈ 1s, then give up so a genuinely orphaned host can't spin.
+       A hidden tab runs no animation frames at all, so there it uses a timer
+       (an export left running in a background tab shot empty charts). */
+    const _nextFrame = (fn) => document.hidden ? setTimeout(fn, 16) : requestAnimationFrame(fn);
     const _mountChart = (tries) => {
       if (!cont.isConnected) {
-        if (tries < 60) requestAnimationFrame(() => _mountChart(tries + 1));
+        if (tries < 60) _nextFrame(() => _mountChart(tries + 1));
         return;
       }
       if (!window.PresentChart || !o.spec) return;
@@ -12923,7 +12926,7 @@ function buildOverlayEl(o) {
         ctrl.play();
       }
     };
-    requestAnimationFrame(() => _mountChart(0));
+    _nextFrame(() => _mountChart(0));
   }
 
   /* Delete badge — visible only when this overlay is selected and
@@ -22159,6 +22162,13 @@ async function _presPreloadImages() {
 
 async function _presSlideSettled(hasChart) {
   const slide = document.getElementById('pres-slide');
+  /* renderSlide swaps the page in on a 120ms timer (opacity 0 until then) and a
+     chart mounts a frame after that, so a fixed wait here used to race both: on
+     slow frames (a busy tab, the page after the embed pages) or in a hidden tab
+     the page was shot with an empty chart box (Van's Syndicates PDF, page 8,
+     2026-12-03). Wait for the swap, then for every chart on the page to mount. */
+  const until = Date.now() + 5000;
+  while (slide && slide.style.opacity !== '1' && Date.now() < until) await new Promise(function (r) { setTimeout(r, 20); });
   if (slide) {
     const imgs = Array.prototype.slice.call(slide.querySelectorAll('img'));
     await Promise.all(imgs.map(function (im) {
@@ -22166,6 +22176,8 @@ async function _presSlideSettled(hasChart) {
         : new Promise(function (r) { im.onload = r; im.onerror = r; setTimeout(r, 4000); });
     }));
   }
+  const charts = ((_activeDeck && _overlays[_activeDeck.id + '/' + _slideIdx]) || []).filter(function (o) { return o && o.type === 'chart' && o.spec; });
+  while (charts.some(function (o) { return !_chartControllers[o.id]; }) && Date.now() < until) await new Promise(function (r) { setTimeout(r, 20); });
   try {
     Object.keys(_chartControllers || {}).forEach(function (id) {
       const c = _chartControllers[id];
