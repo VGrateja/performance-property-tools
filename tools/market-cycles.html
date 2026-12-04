@@ -40,6 +40,8 @@
      forge_cotality    row cl_region_history — the regions, their population, type and
                        price series (scripts/build-cl-region-history.mjs; read only when
                        the Regional growth view opens)
+     forge_cotality    row cl_city_suburbs — a capital's suburbs, for the Regions pick "Melbourne
+                       suburbs" (scripts/build-cl-city-suburbs.mjs; read only when that is picked)
    Everything drawn is worked out in the page from those two.
    ═══════════════════════════════════════════════════════════════════════════ */
 *,*::before,*::after{box-sizing:border-box}
@@ -253,7 +255,7 @@ body.cy-presenting.cy-idle .cy-presbar{opacity:0;pointer-events:none}
       <!-- ── view: regions ── -->
       <div id="vRegions" hidden style="display:contents">
         <div class="cy-eyebrow" id="rEyebrow">House prices · regions</div>
-        <div class="cy-titlerow"><h1>Rolling regional growth</h1><div class="cy-rkeys"><div class="cy-states" id="rStates" role="list" aria-label="State colours"><span role="listitem"><i style="background:var(--syd)"></i>NSW</span><span role="listitem"><i style="background:var(--mel)"></i>VIC</span><span role="listitem"><i style="background:var(--bne)"></i>QLD</span><span role="listitem"><i style="background:var(--adl)"></i>SA</span><span role="listitem"><i style="background:var(--per)"></i>WA</span><span role="listitem"><i style="background:var(--hba)"></i>TAS</span><span role="listitem"><i style="background:var(--drw)"></i>NT</span><span role="listitem"><i style="background:var(--cbr)"></i>ACT</span></div><div class="cy-rkey" id="rKey"></div></div></div>
+        <div class="cy-titlerow"><h1 id="rTitle">Rolling regional growth</h1><div class="cy-rkeys"><div class="cy-states" id="rStates" role="list" aria-label="State colours"><span role="listitem"><i style="background:var(--syd)"></i>NSW</span><span role="listitem"><i style="background:var(--mel)"></i>VIC</span><span role="listitem"><i style="background:var(--bne)"></i>QLD</span><span role="listitem"><i style="background:var(--adl)"></i>SA</span><span role="listitem"><i style="background:var(--per)"></i>WA</span><span role="listitem"><i style="background:var(--hba)"></i>TAS</span><span role="listitem"><i style="background:var(--drw)"></i>NT</span><span role="listitem"><i style="background:var(--cbr)"></i>ACT</span></div><div class="cy-rkey" id="rKey"></div></div></div>
         <div class="cy-ctl">
           <div class="cy-seg" id="rType" role="group" aria-label="Property type"><button type="button" data-type="H" class="on">House</button><button type="button" data-type="U">Unit</button></div>
           <div class="cy-seg" id="rSeg" role="group" aria-label="Period"><button type="button" data-mode="roll75">7.5 years</button><button type="button" data-mode="roll9" class="on">9 years</button><button type="button" data-mode="roll">10 years</button><button type="button" data-mode="long">Long term</button><button type="button" data-mode="custom">Custom</button></div>
@@ -263,7 +265,7 @@ body.cy-presenting.cy-idle .cy-presbar{opacity:0;pointer-events:none}
           <label class="cy-pick">Design<select id="rDesign" aria-label="Chart design"></select></label>
         </div>
         <div class="cy-ctl">
-          <label class="cy-pick">Regions<select id="rList" aria-label="Regions"><option value="top">Top 100 urban areas</option><option value="mixed">Urban areas 50k+, then councils</option><option value="all">All urban areas, then councils (200)</option></select></label>
+          <label class="cy-pick">Regions<select id="rList" aria-label="Regions"><option value="top">Top 100 urban areas</option><option value="mixed">Urban areas 50k+, then councils</option><option value="all">All urban areas, then councils (200)</option><option value="mel">Melbourne suburbs</option></select></label>
           <label class="cy-pick">Price<select id="rPrice" aria-label="Price measure"><option value="lga">Councils it covers</option><option value="sub">Suburbs inside it</option></select></label>
           <label class="cy-pick">Market<select id="rMarket" aria-label="Market type"><option value="all">All</option><option value="smooth">Smooth</option><option value="workforce">Workforce</option><option value="none">Not typed</option></select></label>
           <label class="cy-pick">Area<select id="rArea" aria-label="Capital or regional"><option value="all">All</option><option value="capitals">Capitals</option><option value="regional">Regional</option></select></label>
@@ -606,13 +608,27 @@ function setSpeed(s){
    half year. ?list=top|mixed|all ?price=councils|suburbs ?market=smooth|workforce|untyped ?area=capitals|regional
    ?pop=1m|250k|100k|50k|25k|small ?show=10|20|50|all preset the filters; ?design=bars|swarm the way it is
    drawn (the designs, below); ?name=<region id> a region the bar race names every year (Always name; David,
-   2026-12-03: Port Hedland, sua5010); ?mode ?years ?growth ?type ?speed ?play as for capitals. */
-let R = null, rLoading = null, rIdx = {}, rFill = {};
+   2026-12-03: Port Hedland, sua5010); ?mode ?years ?growth ?type ?speed ?play as for capitals.
+   A SAMPLE (David, 2026-12-02: "do this for a median price of Melbourne versus suburbs of Melbourne … the median price
+   of the city is the dog and then the suburbs are the tail"): the list "Melbourne suburbs" (?list=mel) reads its own
+   row, cl_city_suburbs (scripts/build-cl-city-suburbs.mjs), only when picked: every suburb of Melbourne's 31
+   metropolitan councils with its own 12-month median, one Swarm lane per metropolitan region (R.lanes, coloured
+   R_LANE_TOKEN), and Melbourne's own figure (the capital series above) as a line across the lanes. It is drawn as the
+   Swarm only; Price, Market and Area mean nothing for a suburb and are switched off. Another capital is another list
+   key in R_CITY_LISTS and an entry in the build's CITIES. */
+let R = null, rLoading = {}, rStore = {}, rIdx = {}, rFill = {};
+const R_ROWS = { regions: 'cl_region_history', city: 'cl_city_suburbs' }, R_CITY_LISTS = ['mel'];
+const rIsCity = () => R_CITY_LISTS.includes(rList), rRowOf = () => rIsCity() ? 'city' : 'regions';
+/* a city list's lanes, in order: brand steps of the state palette (Melbourne's own purple for the inner city), --hba left
+   out so none is near the orange of the city's line */
+const R_LANE_TOKEN = ['--mel', '--cbr', '--per', '--bne', '--adl', '--drw'];
+/* a city list is drawn as the Swarm whatever the Design pick, which comes back with any other list */
+const rDes = () => rIsCity() ? 'swarm' : rDesign;
 const R_BANDS = [['all', 'All sizes', 0, Infinity], ['1m', '1M+', 1e6, Infinity], ['250k', '250k–1M', 250e3, 1e6], ['100k', '100k–250k', 100e3, 250e3], ['50k', '50k–100k', 50e3, 100e3], ['25k', '25k–50k', 25e3, 50e3], ['small', 'Under 25k', 0, 25e3]];
 const R_MARKET = { smooth: 'smooth', workforce: 'workforce', untyped: 'none' };
 const STATE_CITY = { NSW: 'Sydney', VIC: 'Melbourne', QLD: 'Brisbane', SA: 'Adelaide', WA: 'Perth', TAS: 'Hobart', NT: 'Darwin', ACT: 'Canberra' };
 const halfYear = v => Math.round(v * 2) / 2;
-let rList = ['mixed', 'all'].includes(QS.get('list')) ? QS.get('list') : 'top', rPrice = QS.get('price') === 'suburbs' ? 'sub' : 'lga';
+let rList = ['mixed', 'all', ...R_CITY_LISTS].includes(QS.get('list')) ? QS.get('list') : 'top', rPrice = QS.get('price') === 'suburbs' ? 'sub' : 'lga';
 let rMarket = R_MARKET[QS.get('market')] || 'all', rArea = ['capitals', 'regional'].includes(QS.get('area')) ? QS.get('area') : 'all';
 let rPop = R_BANDS.some(b => b[0] === QS.get('pop')) ? QS.get('pop') : 'all', rShow = ['10', '20', '50'].includes(QS.get('show')) ? QS.get('show') : 'all';   /* opens on All (Van, 2026-12-02); until then Top 10 */
 let rName = QS.get('name') || '';   /* Always name: a region id, or '' for none; checked against the regions once they load */
@@ -628,18 +644,19 @@ const rWindowOf = mode => mode === 'custom' ? Math.round(rCustom * 2) * 6 : WIND
 /* every region wears its state's colour at full strength, a capital and a country town alike, so a state reads as one
    group (2026-11-30; until then a region was its capital's colour half way to the ground, which halved the separation
    between states). How a capital is marked is each design's own business. */
-const rCol = id => { const r = R.regions[id]; return cityCol(r.city || STATE_CITY[r.st] || 'Sydney'); };
+const rCol = id => { const r = R.regions[id]; if (r.lane != null) return tok(R_LANE_TOKEN[r.lane]); return cityCol(r.city || STATE_CITY[r.st] || 'Sydney'); };
 /* the strip's short name: a capital's code; initials of a name of several words; else its first four letters */
 const rCode = id => { const r = R.regions[id]; if (r.city) return CODE[r.city]; const n = r.name.replace(/\s*\([^)]*\)$/, ''), w = n.split(/[\s–-]+/).filter(Boolean); return w.length > 1 ? w.slice(0, 3).map(x => x[0]).join('').toUpperCase() : n.slice(0, 4).toUpperCase(); };   /* "(Tas.)", "(council)" left out */
 function rMed(id, m){
   const r = R.regions[id];
   if (r.city) { const x = ((S[r.city] || {})[rType] || {})[m]; return x ? x.med12 : null; }
-  const p = r.v && r.v[rPrice] && r.v[rPrice][rType], i = rIdx[m]; if (!p || i == null) return null;
+  const own = r.v && r.v.own, p = own ? own[rType] : r.v && r.v[rPrice] && r.v[rPrice][rType], i = rIdx[m]; if (!p || i == null) return null;   /* own: a suburb's own median (a city list) */
   const v = p.d[i - p.s]; return v == null ? null : v * 100;
 }
 function rEntrants(){
   const b = R_BANDS.find(x => x[0] === rPop);
   return (R.lists[rList] || []).filter(id => { const r = R.regions[id]; if (!r) return false;
+    if (r.kind === 'suburb') return r.pop >= b[2] && r.pop < b[3];   /* market and area mean nothing for a suburb */
     if (rMarket !== 'all' && (rMarket === 'none' ? !!r.type : r.type !== rMarket)) return false;
     if (rArea === 'capitals' ? r.kind !== 'capital' : rArea === 'regional' && r.kind === 'capital') return false;
     return r.pop >= b[2] && r.pop < b[3]; });
@@ -729,7 +746,7 @@ function rTip(host){
    one quieter line from the design (its place, its people). The chip is the mark's colour: the region's state colour,
    or the one the design hands over (chip) when its marks are coloured by growth */
 const rTipHtml = (ctx, f, id, last, chip) => { const esc = echarts.format.encodeHTML, r = ctx.regions[id], v = f.v[id];
-  return '<i style="background:' + (chip || ctx.fills[id]) + '"></i><b>' + esc(r.name) + '</b> · ' + esc(r.st) + (r.kind === 'capital' ? ' · capital city' : '') + '<br>'
+  return '<i style="background:' + (chip || ctx.fills[id]) + '"></i><b>' + esc(r.name) + '</b> · ' + esc(r.area || r.st) + (r.kind === 'capital' ? ' · capital city' : '') + '<br>'   /* area: a suburb's council */
     + (v == null ? '<small>No figure for ' + esc(f.label) + '</small>' : '<b class="v">' + ctx.figure(v) + '</b> <span>' + esc(ctx.measure) + ' to ' + esc(f.label) + '</span><br><small>' + esc(last) + '</small>'); };
 /* the year as a large readout: "Aug 2026" sets the month small above the year; it steps up when a year is played */
 function rYearInto(y, label, quick){
@@ -864,10 +881,14 @@ R_DESIGNS.bars = (() => {
    Only if that fails at a fifth of the size (not seen on any list) does a dot take the place where it is least under
    its neighbours.
    A region with no figure that year fades out where it was and fades back in where it returns. Named: the leader and
-   the laggard of the whole field with their figures, and the capitals; a line marks the median of all regions. */
+   the laggard of the whole field with their figures, and the capitals; a line marks the median of all regions.
+   A city list (ctx.lanes, ctx.city; the Melbourne suburbs sample, 2026-12-03): the lanes are the city's metropolitan
+   regions, named in full, and the line is the city's own figure, "Melbourne <figure>", heavier, in the hot colour and in
+   front of the dots, in place of the median. */
 R_DESIGNS.swarm = (() => {
   const ORDER = ['NSW', 'VIC', 'QLD', 'SA', 'WA', 'TAS', 'NT', 'ACT'];
-  const TOP = 18, FOOT = 24, SIDE = 58, GUT = 30, RING = 1.5, FS = 10.5;   /* above the lanes (the median's label); the axis; the lane names; a margin for figures off the scale; the ring; the names */
+  const TOP = 18, FOOT = 24, GUT = 30, RING = 1.5, FS = 10.5;   /* above the lanes (the median's label); the axis; a margin for figures off the scale; the ring; the names */
+  let SIDE = 58;   /* the lane names: a state's code; a city list's region names take what their longest needs */
   const BIG = 16, SMALL = 3.5, LEAST = 2;   /* a dot's radius: the most populous region; the smallest dot; the least the smallest dot comes down to before every dot shrinks together */
   let host = null, svg = null, tip = null, L = null, dot = {}, cur = {}, tags = [], mid = null, stop = () => {}, now = null, hot = null;
   /* the free spot nearest a line for a dot of radius r at x, among the dots already put, its edges between lo and hi; null when there is none */
@@ -884,7 +905,8 @@ R_DESIGNS.swarm = (() => {
   function init(h, ctx){
     dispose(); host = h;
     const T = ctx.tokens, R = ctx.regions, W = host.clientWidth, H = host.clientHeight, lane = {}; let y = TOP;
-    ORDER.forEach(s => { lane[s] = { st: s, ids: [] }; });
+    SIDE = ctx.lanes ? Math.ceil(26 + Math.max(...ctx.lanes.map(l => rWide(l.label, 700, 11)))) : 58;
+    if (ctx.lanes) ctx.lanes.forEach(l => { lane[l.key] = { st: l.key, label: l.label, color: l.color, ids: [] }; }); else ORDER.forEach(s => { lane[s] = { st: s, ids: [] }; });
     /* a dot's area follows its people: the most populous region is BIG in radius, no dot under the smallest; size(small, share) sets every radius */
     const most = Math.max(...ctx.ids.map(id => R[id].pop)), rad = {}, size = (small, share) => { ctx.ids.forEach(id => { rad[id] = Math.max(small, BIG * Math.sqrt(R[id].pop / most)) * share; }); };
     size(SMALL, 1);
@@ -897,9 +919,9 @@ R_DESIGNS.swarm = (() => {
     const step = rNice((b - a) / 9); let lo = Math.floor(a / step) * step, hi = Math.ceil(b / step) * step;
     if (min < lo && min >= lo - step) lo -= step; if (max > hi && max <= hi + step) hi += step;
     const n = Math.round((hi - lo) / step), under = min < lo, over = max > hi, x0 = SIDE + (under ? GUT : 12), x1 = W - (over ? GUT : 18), band = GUT - 6;
-    L = { lanes: ORDER.map(s => lane[s]), rad, order: [], at: {}, x: v => v < lo ? SIDE + band / 2 : v > hi ? W - band / 2 : x0 + (v - lo) / (hi - lo) * (x1 - x0) };
+    L = { lanes: ctx.lanes ? ctx.lanes.map(l => lane[l.key]) : ORDER.map(s => lane[s]), rad, order: [], at: {}, x: v => v < lo ? SIDE + band / 2 : v > hi ? W - band / 2 : x0 + (v - lo) / (hi - lo) * (x1 - x0) };
     /* the largest dots first: a capital holds the centre line, and no small dot is hidden under it */
-    ctx.ids.slice().sort((p, k) => rad[k] - rad[p]).forEach(id => { lane[R[id].st].ids.push(id); L.order.push(id); });
+    ctx.ids.slice().sort((p, k) => rad[k] - rad[p]).forEach(id => { lane[ctx.laneOf ? ctx.laneOf(id) : R[id].st].ids.push(id); L.order.push(id); });
     /* the lanes, as two halves each, above and below the line. A half wants as much as the swarm stands off the line
        in its tallest year (need: the furthest a dot's edge gets from it) and 1, never less than half the lane's least
        (22px, or its largest dot and 6). With room to spare the rest is shared equally. Without, the halves share the
@@ -940,8 +962,8 @@ R_DESIGNS.swarm = (() => {
       if (!(under && !i) && !(over && i === n)) text(pc(v), { 'data-tick': v, x, y: H - 8, 'text-anchor': 'middle', fill: T.mut, 'font-size': 11 }); }
     L.lanes.forEach(ln => { const dim = ln.ids.length ? 1 : 0.4;
       rSvg('line', { x1: SIDE, x2: W, y1: ln.cy.toFixed(1), y2: ln.cy.toFixed(1), stroke: T.grid }, svg);
-      rSvg('rect', { x: 0, y: (ln.cy - 5).toFixed(1), width: 10, height: 10, rx: 3, fill: cityCol(STATE_CITY[ln.st]), opacity: dim }, svg);
-      text(ln.st, { 'data-lane': ln.st, x: 16, y: (ln.cy + 4).toFixed(1), fill: T.ink2, 'font-size': 11, 'font-weight': 700, opacity: dim }); });
+      rSvg('rect', { x: 0, y: (ln.cy - 5).toFixed(1), width: 10, height: 10, rx: 3, fill: ln.color || cityCol(STATE_CITY[ln.st]), opacity: dim }, svg);
+      text(ln.label || ln.st, { 'data-lane': ln.st, x: 16, y: (ln.cy + 4).toFixed(1), fill: T.ink2, 'font-size': 11, 'font-weight': 700, opacity: dim }); });
     mid = { line: rSvg('line', { 'data-median': '', y1: TOP - 5, y2: H - FOOT, stroke: T.ink2 }, svg), x: 0, v: 0 };
     L.lanes.forEach(ln => ln.ids.forEach(id => { cur[id] = { x: 0, y: 0, o: 0, v: 0 };
       dot[id] = rSvg('circle', { 'data-id': id, r: (rad[id] + RING / 2).toFixed(2), fill: ctx.fills[id], stroke: T.bg, 'stroke-width': RING, opacity: 0, style: 'display:none' }, svg); }));
@@ -949,6 +971,10 @@ R_DESIGNS.swarm = (() => {
     const tag = (kind, id, weight, size) => ({ kind, id, weight, size, on: null, el: rSvg('text', { 'data-tag': kind, fill: T.ink, 'font-size': size, 'font-weight': weight, stroke: T.bg, 'stroke-width': 3, 'stroke-linejoin': 'round', 'paint-order': 'stroke', style: 'pointer-events:none;display:none' }, svg) });
     tags = [tag('lead', null, 800, 11.5), tag('lag', null, 700, FS)].concat(ctx.ids.filter(id => R[id].kind === 'capital').map(id => tag('cap', id, 700, FS)));
     mid.label = rSvg('text', { 'data-median': '', y: 10.5, fill: T.ink2, 'font-size': FS, 'font-weight': 700, stroke: T.bg, 'stroke-width': 3, 'stroke-linejoin': 'round', 'paint-order': 'stroke', style: 'pointer-events:none' }, svg);
+    /* a city list: the city's line, over the dots and under the names */
+    if (ctx.city) { svg.insertBefore(mid.line, tags[0].el); [mid.line, mid.label].forEach(e => { e.removeAttribute('data-median'); e.setAttribute('data-city', ''); });
+      mid.line.setAttribute('stroke', T.hot); mid.line.setAttribute('stroke-width', 2.5); mid.line.setAttribute('stroke-linecap', 'round');
+      mid.label.setAttribute('fill', T.hot); mid.label.setAttribute('font-size', 12); mid.label.setAttribute('font-weight', 800); mid.label.setAttribute('y', 11); }
     tip = rTip(host);
     const leave = () => { if (hot) { dot[hot].setAttribute('stroke', T.bg); dot[hot].setAttribute('stroke-width', RING); } hot = null; tip.hide(); };
     /* the nearest dot within 8px answers, not only the dot under the pointer: most are 7px across. Among dots the pointer is inside, the smallest */
@@ -962,7 +988,11 @@ R_DESIGNS.swarm = (() => {
     const f = ctx.frames[ctx.at], R = ctx.regions, W = host.clientWidth, H = host.clientHeight, to = {}, place = {}, ranked = ctx.ids.filter(id => f.v[id] != null).sort((a, b) => f.v[b] - f.v[a]);
     ranked.forEach((id, i) => { place[id] = i; });
     L.pack(f).forEach(p => { to[p.id] = { x: p.x, y: p.y, o: 1, v: f.v[p.id] }; });
-    const half = ranked.length >> 1, m = ranked.length % 2 ? f.v[ranked[half]] : (f.v[ranked[half - 1]] + f.v[ranked[half]]) / 2, mx = L.x(m * 100), flip = mx + 8 + rWide('Median ' + rFig(ctx, m), 700, FS) > W;
+    /* the line: the median of every region; on a city list the city's own figure (kept where it was, unseen, in a year it has none) */
+    const half = ranked.length >> 1, cityOff = !!ctx.city && f.city == null, word = ctx.city ? ctx.city.name : 'Median';
+    const m = ctx.city ? (cityOff ? mid.v : f.city) : ranked.length % 2 ? f.v[ranked[half]] : (f.v[ranked[half - 1]] + f.v[ranked[half]]) / 2, mx = L.x(m * 100);
+    const flip = mx + 8 + (ctx.city ? rWide(word + ' ' + rFig(ctx, m), 800, 12) : rWide('Median ' + rFig(ctx, m), 700, FS)) > W;
+    if (ctx.city) [mid.line, mid.label].forEach(e => { e.style.display = cityOff ? 'none' : ''; });
     /* each name goes where it covers the fewest dots: right of its dot, left, above or below; never over another name or off the chart */
     const lead = ranked[0], lag = ranked.length > 1 ? ranked[ranked.length - 1] : null, boxes = [];
     tags.forEach(t => { const id = t.kind === 'lead' ? lead : t.kind === 'lag' ? lag : t.id !== lead && t.id !== lag && to[t.id] ? t.id : null; t.on = null; t.el.style.display = id ? '' : 'none'; if (!id) return;
@@ -981,10 +1011,12 @@ R_DESIGNS.swarm = (() => {
       tags.forEach(t => { if (!t.on) return; const c = cur[t.on.id]; t.el.setAttribute('x', (c.x + t.on.dx).toFixed(2)); t.el.setAttribute('y', (c.y + t.on.dy).toFixed(2)); t.el.setAttribute('opacity', c.o.toFixed(3));
         if (t.kind !== 'cap') t.el.textContent = R[t.on.id].name + ' ' + rFig(ctx, c.v); });
       mid.x = m0.x + (mx - m0.x) * e; mid.v = m0.v + (m - m0.v) * e; mid.line.setAttribute('x1', mid.x.toFixed(2)); mid.line.setAttribute('x2', mid.x.toFixed(2));
-      mid.label.setAttribute('x', (mid.x + (flip ? -6 : 6)).toFixed(2)); mid.label.textContent = 'Median ' + rFig(ctx, mid.v); });
+      mid.label.setAttribute('x', (mid.x + (flip ? -6 : 6)).toFixed(2)); mid.label.textContent = word + ' ' + rFig(ctx, mid.v); });
   }
   function dispose(){ stop(); stop = () => {}; if (svg) svg.remove(); if (tip) tip.el.remove(); host = svg = tip = L = mid = now = hot = null; dot = {}; cur = {}; tags = []; }
-  return { label: 'Swarm', needsShow: false, key: 'Dot area: people · named: the capitals, the leader and the laggard', init, frame, dispose };
+  const KEY = 'Dot area: people · named: the capitals, the leader and the laggard';
+  const api = { label: 'Swarm', needsShow: false, key: KEY, init: (h, ctx) => { init(h, ctx); api.key = ctx.city ? 'Dot area: people · named: the leader and the laggard · line: ' + ctx.city.name : KEY; }, frame, dispose };
+  return api;
 })();
 /* ── end design: swarm ── */
 
@@ -1006,30 +1038,35 @@ if (document.fonts) document.fonts.addEventListener('loadingdone', () => rAgain(
 
 /* the shared chrome for a year (the large year, the play line, the count, the strip), then the design draws it */
 function rShowFrame(i, quick){
-  rAt = Math.max(0, Math.min(rFrames.length - 1, i)); const f = rFrames[rAt], D = R_DESIGNS[rDesign];
+  rAt = Math.max(0, Math.min(rFrames.length - 1, i)); const f = rFrames[rAt], D = R_DESIGNS[rDes()];
   rCtx.at = rAt; D.frame(rCtx, !!quick);
   const shown = D.needsShow && rShow !== 'all' ? Math.min(+rShow, f.n) : f.n;
   rYearInto($('#rYear'), f.label, quick);
   $('#rRange').value = rAt;
-  $('#rCount').textContent = (shown < f.n ? 'Top ' + shown + ' of ' + f.n : 'All ' + f.n) + (f.n === 1 ? ' region' : ' regions') + ' with figures';
+  $('#rCount').textContent = (shown < f.n ? 'Top ' + shown + ' of ' + f.n : 'All ' + f.n) + (rIsCity() ? (f.n === 1 ? ' suburb' : ' suburbs') : f.n === 1 ? ' region' : ' regions') + ' with figures';
   document.querySelectorAll('#rStrip div').forEach((d, k) => d.classList.toggle('now', k === rAt));
   document.querySelectorAll('#rTicks button').forEach((b, k) => { const on = k === rAt; b.classList.toggle('now', on); b.setAttribute('aria-current', on ? 'true' : 'false'); });
 }
-function rLoad(){
-  if (rLoading) return rLoading;
-  $('#rEmpty').hidden = false; $('#rEmpty').textContent = 'Loading the regional figures…';
-  rLoading = sb.from('forge_cotality').select('data').eq('id', 'cl_region_history').maybeSingle().then(({ data, error }) => {
+/* key: 'regions' (cl_region_history) or 'city' (cl_city_suburbs, only once a city list is picked) */
+function rLoad(key){
+  if (rLoading[key]) return rLoading[key];
+  $('#rEmpty').hidden = false; $('#rEmpty').textContent = key === 'city' ? 'Loading the suburb figures…' : 'Loading the regional figures…';
+  rLoading[key] = sb.from('forge_cotality').select('data').eq('id', R_ROWS[key]).maybeSingle().then(({ data, error }) => {
     if (error) throw error;
     const d = data && data.data; if (!d || !d.regions || !d.lists || !d.months) throw new Error('They are not in the Forge yet.');
-    R = d; rIdx = Object.fromEntries(R.months.map((m, i) => [m, i]));
-    if (VIEW === 'regions') { drawRegions(); if (QS.get('play') === '1') setTimeout(() => rPlay(true), 600); }
-  }).catch(e => { rLoading = null; $('#rEmpty').hidden = false; $('#rEmpty').textContent = 'The regional figures could not be loaded. ' + (e && e.message ? e.message : ''); });
-  return rLoading;
+    rStore[key] = d;
+    if (VIEW === 'regions' && rRowOf() === key) { drawRegions(); if (QS.get('play') === '1' && key === (R_CITY_LISTS.includes(QS.get('list')) ? 'city' : 'regions')) setTimeout(() => rPlay(true), 600); }
+  }).catch(e => { rLoading[key] = null; if (rRowOf() !== key) return; $('#rEmpty').hidden = false; $('#rEmpty').textContent = (key === 'city' ? 'The suburb figures' : 'The regional figures') + ' could not be loaded. ' + (e && e.message ? e.message : ''); });
+  return rLoading[key];
 }
+/* the state key as the page has it, put back when a city list (whose key is its metropolitan regions) is left */
+const R_STATES_HTML = $('#rStates').innerHTML;
+/* a control that means nothing for a city list is switched off and says why; with any other list it is as it was */
+const rOff = (el, why) => { el.disabled = !!why; [el, el.parentNode].forEach(e => { if (why) e.title = why; else e.removeAttribute('title'); }); };
 /* works out the regions, the years and the colours once, sets the shared chrome, and hands the lot to the design picked */
 function drawRegions(){
   const segOn = (sel, test) => document.querySelectorAll(sel + ' button').forEach(x => { const on = test(x); x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
-  const w = rWindowOf(rMode), total = rTotal && !!w, span = w ? yearWords(w) : '', what = rType === 'U' ? 'unit' : 'house', D = R_DESIGNS[rDesign];
+  const w = rWindowOf(rMode), total = rTotal && !!w, span = w ? yearWords(w) : '', what = rType === 'U' ? 'unit' : 'house', D = R_DESIGNS[rDes()], city = rIsCity();
   segOn('#rSeg', x => x.dataset.mode === rMode); segOn('#rType', x => x.dataset.type === rType);
   $('#rCustom').hidden = rMode !== 'custom';
   if (document.activeElement !== $('#rYears')) $('#rYears').value = fmtYears(rCustom);
@@ -1039,8 +1076,22 @@ function drawRegions(){
   /* a control that means nothing for the design picked is switched off, and says why */
   $('#rShow').disabled = !D.needsShow; $('#rShow').title = $('#rShow').parentNode.title = D.needsShow ? '' : 'Show has no effect on ' + D.label;
   $('#rName').disabled = !D.names; $('#rName').title = $('#rName').parentNode.title = D.names ? 'Name this region every year, with Show on All' : 'Always name has no effect on ' + D.label;
+  const cityName = city ? $('#rList').selectedOptions[0].textContent : '';
+  if (city || $('#rDesign').disabled) {
+    $('#rDesign').value = rDes();
+    rOff($('#rDesign'), city && cityName + ' is drawn as the Swarm, with the city\'s own line across it');
+    rOff($('#rPrice'), city && 'Price has no effect on ' + cityName + ': each suburb is its own median');
+    rOff($('#rMarket'), city && 'Market has no effect on ' + cityName + ': smooth and workforce are typed for regions, not suburbs');
+    rOff($('#rArea'), city && 'Area has no effect on ' + cityName + ': every suburb is in the capital');
+  }
   $('#rKey').textContent = '';
-  if (!R) { rLoad(); return; }
+  const rk = rRowOf();
+  if (!rStore[rk]) { if (R) { rPlay(false); rDrop(); } rLoad(rk); return; }
+  if (R !== rStore[rk]) { R = rStore[rk]; rIdx = Object.fromEntries(R.months.map((m, i) => [m, i])); }
+  /* the key over the chart: the state colours, or a city list's metropolitan regions */
+  if (city) { $('#rStates').setAttribute('aria-label', 'Metropolitan region colours'); $('#rStates').innerHTML = R.lanes[rList].map((l, i) => '<span role="listitem" title="' + echarts.format.encodeHTML(l.councils.join(', ')) + '"><i style="background:var(' + R_LANE_TOKEN[i] + ')"></i>' + echarts.format.encodeHTML(l.name) + '</span>').join(''); }
+  else if ($('#rStates').innerHTML !== R_STATES_HTML) { $('#rStates').setAttribute('aria-label', 'State colours'); $('#rStates').innerHTML = R_STATES_HTML; }
+  $('#rTitle').textContent = city ? 'Rolling growth: ' + R.city[rList].name + ' and its suburbs' : 'Rolling regional growth';
   rIds = rEntrants();
   /* Always name: this list's regions but the capitals (the bar race names those already), by name */
   $('#rName').replaceChildren(new Option('Always name…', ''), ...rIds.filter(id => R.regions[id].kind !== 'capital').sort((a, b) => R.regions[a].name.localeCompare(R.regions[b].name))
@@ -1048,12 +1099,18 @@ function drawRegions(){
   $('#rName').value = rIds.includes(rName) ? rName : '';
   const was = rFrames.length ? rFrames[rAt].m.slice(0, 4) : null;   /* the year on screen, kept across a switch */
   rFrames = rIds.length ? rFramesFor(rIds) : [];
+  /* a city list: the city's own figure for each year, worked out as any region's (rMed reads the capital series) */
+  if (city) { const cap = R.city[rList].id, cf = {}; rFramesFor([cap]).forEach(f => { cf[f.m] = f.v[cap]; }); rFrames.forEach(f => { f.city = cf[f.m] != null ? cf[f.m] : null; }); }
   const band = R_BANDS.find(b => b[0] === rPop), bits = [];
-  if (rMarket !== 'all') bits.push(rMarket === 'none' ? 'not typed' : rMarket + ' markets');
-  if (rArea !== 'all') bits.push(rArea === 'capitals' ? 'capital cities' : 'regional');
+  if (rMarket !== 'all' && !city) bits.push(rMarket === 'none' ? 'not typed' : rMarket + ' markets');
+  if (rArea !== 'all' && !city) bits.push(rArea === 'capitals' ? 'capital cities' : 'regional');
   if (rPop !== 'all') bits.push(band[1] + ' people');
-  $('#rEyebrow').textContent = what[0].toUpperCase() + what.slice(1) + ' prices · ' + rIds.length + (rIds.length === 1 ? ' region' : ' regions') + (bits.length ? ' · ' + bits.join(' · ') : '');
-  $('#rFoot').textContent = (rList === 'top' ? 'The 100 most populous urban areas (ABS Significant Urban Areas). ' : rList === 'all' ? 'Every urban area (ABS Significant Urban Areas), then the most populous councils with most of their people outside them, 200 in all. ' : 'Urban areas of 50,000 people or more, then the most populous councils outside them. ')
+  $('#rEyebrow').textContent = what[0].toUpperCase() + what.slice(1) + ' prices · ' + rIds.length + (city ? ' suburbs of ' + R.city[rList].name : rIds.length === 1 ? ' region' : ' regions') + (bits.length ? ' · ' + bits.join(' · ') : '');
+  if (city) { const L = R.lanes[rList];
+    $('#rFoot').textContent = 'Each dot: the 12-month median sale price of one suburb of ' + R.city[rList].name + '\'s ' + L.reduce((t, l) => t + l.councils.length, 0) + ' metropolitan councils, once it has ' + (w ? span : '8 years') + ' of sales on record with '
+      + (R.minSales || 20) + ' sales or more in 12 months at each end. Lanes: the ' + L.length + ' metropolitan regions of ' + R.city[rList].lanesFrom + '. Line: ' + R.city[rList].name + ' as a whole, as on Rolling capital growth. Dot area: people, ABS Census '
+      + ((R.pop && R.pop.year) || '') + '. Source: Cotality (CoreLogic), ABS. Analysis: Performance Property. © ' + new Date().getFullYear() + ' PPA Services Pty Ltd';
+  } else $('#rFoot').textContent = (rList === 'top' ? 'The 100 most populous urban areas (ABS Significant Urban Areas). ' : rList === 'all' ? 'Every urban area (ABS Significant Urban Areas), then the most populous councils with most of their people outside them, 200 in all. ' : 'Urban areas of 50,000 people or more, then the most populous councils outside them. ')
     + (rPrice === 'lga' ? '12-month median sale price of the councils each covers, weighted by its people in each. ' : '12-month median sale price of the suburbs inside each, weighted by sales. ')
     + 'Capitals as on Rolling capital growth. A region appears once it has ' + (w ? span : '8 years') + ' of sales on record, with ' + (R.minSales || 20) + ' sales or more in 12 months at each end.'
     + ' Population: ABS, ' + ((R.pop && R.pop.year) || '') + '. Smooth and workforce: Performance Property Research. Source: Cotality, ABS. Analysis: Performance Property. © ' + new Date().getFullYear() + ' PPA Services Pty Ltd';
@@ -1073,10 +1130,12 @@ function drawRegions(){
   $('#rTicks').innerHTML = rFrames.map((f, k) => '<button type="button" data-k="' + k + '" style="left:calc(8px + (100% - 16px) * ' + (n > 1 ? k / (n - 1) : 0) + ')" aria-label="Jump to ' + f.label + '" title="' + f.label + '">&#39;' + f.m.slice(2, 4) + '</button>').join('');
   rCtx = { ids: rIds, frames: rFrames, at: 0, fills: rFill, total, show: rShow, regions: R.regions, name: $('#rName').value, figure: v => rFig({ total }, v),   /* as rFig: a fall that rounds to nothing is "0%" in a tooltip too, not "−0%" */
     measure: total ? 'total growth over ' + span : w ? 'a year over ' + span : 'a year since its first record',
-    tokens: { bg: tok('--bg'), ink: tok('--ink'), ink2: tok('--ink2'), mut: tok('--mut'), grid: tok('--grid'), rule: tok('--rule'), tile: tok('--tile'), teal: tok('--teal') },
+    tokens: { bg: tok('--bg'), ink: tok('--ink'), ink2: tok('--ink2'), mut: tok('--mut'), grid: tok('--grid'), rule: tok('--rule'), tile: tok('--tile'), teal: tok('--teal'), hot: tok('--hot') },
     get pacing(){ return R_PACE[rSpeed]; } };
-  if (rLive && rLive !== rDesign) R_DESIGNS[rLive].dispose();   /* another design was up: it goes first */
-  rLive = rDesign; rSized = rSizeNow(); D.init($('#rChart'), rCtx); $('#rKey').textContent = D.key || '';
+  /* a city list: its lanes (the metropolitan regions) and its own line */
+  if (city) Object.assign(rCtx, { lanes: R.lanes[rList].map((l, i) => ({ key: i, label: l.name, color: tok(R_LANE_TOKEN[i]) })), laneOf: id => R.regions[id].lane, city: { name: R.city[rList].name } });
+  if (rLive && rLive !== rDes()) R_DESIGNS[rLive].dispose();   /* another design was up: it goes first */
+  rLive = rDes(); rSized = rSizeNow(); D.init($('#rChart'), rCtx); $('#rKey').textContent = D.key || '';
   const keep = was ? rFrames.findIndex(f => f.m.slice(0, 4) === was) : -1;
   rShowFrame(keep >= 0 ? keep : was && was > rFrames[n - 1].m ? n - 1 : 0, true);
 }

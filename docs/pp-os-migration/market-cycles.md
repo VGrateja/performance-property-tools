@@ -889,3 +889,23 @@ by side.
   rests). The key reads "Named: the leader, the capital cities and <region>". Other Show settings already name every
   bar on screen; Swarm switches the dropdown off and says why. OS: Market Cycles' Regional growth needs the same
   option, and the deck embed's carried parameters (work item 109's list) need `name`.
+- 2026-12-03, SAMPLE, built local only; LIVE 2026-12-04 on Van's "push" (David, meeting 2026-12-02: "do this for a median price of Melbourne versus suburbs of
+  Melbourne … the median price of the city is the dog and then the suburbs are the tail"; Van: suburbs, not councils,
+  with the 20-sales rule; "add it as an additional option then, don't push it to live"). A fourth Regions choice,
+  **Melbourne suburbs** (`?list=mel`), reads a new row **`cl_city_suburbs`** (new `scripts/build-cl-city-suburbs.mjs`;
+  written 2026-12-03; `cl_region_history` untouched) only when picked. It draws the **Swarm only**: a dot per suburb of
+  Melbourne's 31 metropolitan councils (443 suburbs; its own 12-month median, shown with 20+ sales in 12 months at each
+  end; area = Census 2021 people of its ABS suburb), one lane per metropolitan region of Plan Melbourne 2017-2050
+  (Inner Metro, Inner South East, Northern, Western, Eastern, Southern; colours `R_LANE_TOKEN`, steps of the state
+  palette), and **Melbourne's own figure** (the capital series of Rolling capital growth) as a heavier line in the hot
+  colour, labelled "Melbourne <figure>", in place of the median. Leader and laggard named as on the Swarm. Design, Price, Market and
+  Area are switched off with a title saying why; the key over the chart shows the six regions; the title reads
+  "Rolling growth: Melbourne and its suburbs". Every other list draws exactly as before (frame-by-frame comparison
+  with the committed page). The build is written for more capitals (an entry per capital in its `CITIES`, a list key
+  in the page's `R_CITY_LISTS`), but only Melbourne is built. Checks: `node scratch/_mc-regions/check-mel-1203.mjs`
+  (every period and year: no overlap, Melbourne = Rolling capital growth, 20+ sales at both ends, the pick switches
+  back), `node scratch/_mc-regions/check-mel-regress-1203.mjs`, `node scratch/_mc-regions/check-name-1203.mjs`.
+  **What OS would need** if David wants it: the `cl_city_suburbs` store row via `sync-from-hub`; the Regions choice
+  and the Swarm's lane and line options (`ctx.lanes`, `ctx.laneOf`, `ctx.city`); the `own` series read in `rMed`; a
+  lane key in place of the state key; the four controls switched off with their titles; the footnote. Not in the
+  presentation builder's embed list.
