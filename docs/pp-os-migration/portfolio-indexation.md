@@ -149,7 +149,8 @@ The uploaded file lives in the tab's memory only. Nothing from it is saved to Su
 or logs, and a reload clears it. The page writes nothing to the database. Its only filters are postcodes, or a suburb name when
 an address has no postcode, used to read market data. The council list for the `LGA` column is read whole (by level and month),
 so no council name from the file is sent. QA asserts all of this: storage writes, console and every query were
-checked for file content.
+checked for file content. The desktop-valuation workbook is built in the browser too: the only request it adds is the ExcelJS
+script itself (no referrer, nothing from the file).
 
 ## Output
 
@@ -158,7 +159,24 @@ checked for file content.
   `Base Month`, `Property Type`, `Type Source`, `Council`, `Council Source`, `Series Used`, `Median At Base Month`, `Median At Latest Month`,
   `Index Ratio`, `Change %`, `Previous HubSpot Value`, `Needs Desktop Valuation`, `Flags`, `Advisor`. Dates are ISO. The file
   is UTF-8 with a BOM, and text cells starting with `= + - @` are prefixed with `'`.
-- **Download desktop valuations**: the same columns, only the rows that need one.
+- **Download desktop valuations** (`portfolio-indexation-desktop-valuations-as-at-YYYY-MM.xlsx`, only the rows that need
+  one). A person reads this list, so it is a formatted workbook, not a CSV: a CSV opened in a spreadsheet showed cut-off
+  columns, bare numbers and long record IDs in scientific notation. One sheet, built in the browser with ExcelJS 4.4.0 (the
+  Data Extractor's loader, hash-pinned, fetched on the first download):
+  - logo, title, and one line with the row count, the market-data month and the download date; then the table;
+  - columns `Record ID`, `Property`, `Council`, `Type`, `Why it needs a valuation`, `Base value`, `Base from`, `Base date`,
+    `Indexed value (capital-city series)`, `Change`, `HubSpot value now`, `Notes`, `Advisor`. A column no listed row fills
+    (all but the first two, `Type`, the reason and the three base columns) is left out;
+  - money is a number shown as `$#,##0`, the change as `+0.0%`, the base date a real date shown as `d mmm yyyy`. A record ID
+    of plain digits is a whole number shown in full (its column widens to fit the longest), any other ID stays text;
+  - `Type` is House or Unit, or for a row with no house/unit type the export's own word (blank = "Not set"). `Notes` is the
+    row's flags one a line, less the ones that only say the reason again (type inferred, no house/unit type, before 2018-07);
+  - Arial, a Dark Teal heading row, Light Gray rules, no gridlines; the heading row and first two columns frozen; text
+    columns wrap and each row's height is measured from its text, so nothing is cut off; prints landscape, one page wide.
+
+  Left out against the CSV: `Market Data As At` (in the title line), `Base Month`, `Type Source`, `Council Source`,
+  `Series Used` (in the reason), both medians, `Index Ratio` and `Needs Desktop Valuation` (always yes on this list). The
+  HubSpot CSV still carries all of them.
 
 ## What pp-os needs to port it
 
@@ -174,6 +192,8 @@ checked for file content.
 - `canonLga` + `LGA_ALIAS` kept identical to the hub copies (data-extractor, build scripts). `ptypeFromName` / `ptypeFromLabel`
   kept identical to the IRR Calculator.
 - In-browser file parsing (CSV + XLSX) with no upload, no storage and no logging of rows.
+- The desktop-valuation workbook: `DV_COLS` (headings, widths, formats, which columns are optional), `dvWorkbook` and
+  `dvLines` (row height from measured text). Use the workbook writer of the pp-os Data Extractor port if it has one.
 - The constants: `MIN_SALES = 20`, `BIG_MOVE = 0.20`, `BIG_MOVE_PA = 0.25`, `BIG_FALL = 0.05`, `DATE_SLACK_DAYS = 90`,
   `FIRST_MONTH = '2018-07'`.
 - A registry entry in the Vault (Advisory) section; access by group tick.
@@ -186,6 +206,12 @@ checked for file content.
   filters, both downloads, an unreadable register, privacy assertions, reload, screenshots (dark and light, 1440 and 400 wide)
   and page errors. A third run uploads an export with `LGA` and `Property Type` columns: council from the column, state from
   the council, a misspelt and a disagreeing `LGA`, a blank and a non-residential type, setting a type by hand, repeated addresses.
+  The desktop-valuation workbook is opened by two libraries (SheetJS for values and number formats, ExcelJS for fonts, fills,
+  widths and the frozen heading) in runs 1 and 3, and in a fourth run of awkward cells: 12- and 14-digit record IDs, IDs with
+  letters or a leading zero, long and all-capitals addresses, a long type, a name that starts with `=`.
+- `render-dv.mjs <file.xlsx> <out.png>` draws a workbook from the widths, heights, fonts and formats the file stores and
+  reports every cell whose text does not fit its box. No spreadsheet program is installed on the build machine, so this is
+  the stand-in for opening the file.
 - `check-numbers.mjs` is the independent calculation, straight from the database. It resolves the council another way (the
   suburb row's own council each month), shares no code with the page, and compares every synthetic row with the page's CSV.
 - `real-fixture.mjs` + `real-run.mjs` run the real page on a real export held on the machine, with market data for every
@@ -205,3 +231,9 @@ checked for file content.
   year (it had flagged most rows in a rising market) and falls are flagged from 5%; the CSV gained `Council Source`. QA: 53
   page checks pass, the independent check matches 37/37, and on the real list an independent recalculation gave the page's
   answer on every row.
+- 2026-12-08 — "Download desktop valuations" now gives a formatted workbook instead of a CSV (Van: the CSV looked rough when
+  opened, and its numbers were not formatted). Money, dates and record IDs are real numbers with formats, columns are sized
+  and wrap, and the columns a valuer does not need are left out (see Output). The HubSpot CSV is unchanged. QA: 80 page
+  checks pass, the independent check still matches 37/37, the drawing check finds no cut-off cell in three synthetic
+  workbooks, and on the real list (totals only, in memory) every listed ID, dollar value and date is stored as a number with
+  its format and no cell is cut off.
