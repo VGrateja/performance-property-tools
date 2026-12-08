@@ -177,6 +177,12 @@ script itself (no referrer, nothing from the file).
   Left out against the CSV: `Market Data As At` (in the title line), `Base Month`, `Type Source`, `Council Source`,
   `Series Used` (in the reason), both medians, `Index Ratio` and `Needs Desktop Valuation` (always yes on this list). The
   HubSpot CSV still carries all of them.
+- **Download results (Excel)** (`portfolio-indexation-results-as-at-YYYY-MM.xlsx`, every row): the same workbook look for
+  the whole run, for reading and checking before the import. Its title line carries the on-screen totals (properties,
+  indexed, kept at base, sold, not indexed). Columns as the desktop list, with `Result` (the CSV's `Result` text) in place of
+  the reason and `Indexed value` (bold) in place of the capital-city one; `Notes` also drops the flag that only repeats
+  "after the latest data". It is not the import file: HubSpot's import wants one sheet with the headings in row 1, and this
+  sheet opens with a logo and title. The CSV stays the file to import.
 
 ## What pp-os needs to port it
 
@@ -192,8 +198,8 @@ script itself (no referrer, nothing from the file).
 - `canonLga` + `LGA_ALIAS` kept identical to the hub copies (data-extractor, build scripts). `ptypeFromName` / `ptypeFromLabel`
   kept identical to the IRR Calculator.
 - In-browser file parsing (CSV + XLSX) with no upload, no storage and no logging of rows.
-- The desktop-valuation workbook: `DV_COLS` (headings, widths, formats, which columns are optional), `dvWorkbook` and
-  `dvLines` (row height from measured text). Use the workbook writer of the pp-os Data Extractor port if it has one.
+- The two workbooks: `XC` and `XL` (headings, widths, formats, which columns are optional, title and footnote of each),
+  `listWorkbook` and `dvLines` (row height from measured text). Use the workbook writer of the pp-os Data Extractor port if it has one.
 - The constants: `MIN_SALES = 20`, `BIG_MOVE = 0.20`, `BIG_MOVE_PA = 0.25`, `BIG_FALL = 0.05`, `DATE_SLACK_DAYS = 90`,
   `FIRST_MONTH = '2018-07'`.
 - A registry entry in the Vault (Advisory) section; access by group tick.
@@ -208,7 +214,9 @@ script itself (no referrer, nothing from the file).
   the council, a misspelt and a disagreeing `LGA`, a blank and a non-residential type, setting a type by hand, repeated addresses.
   The desktop-valuation workbook is opened by two libraries (SheetJS for values and number formats, ExcelJS for fonts, fills,
   widths and the frozen heading) in runs 1 and 3, and in a fourth run of awkward cells: 12- and 14-digit record IDs, IDs with
-  letters or a leading zero, long and all-capitals addresses, a long type, a name that starts with `=`.
+  letters or a leading zero, long and all-capitals addresses, a long type, a name that starts with `=`. The all-rows workbook
+  is compared with the HubSpot CSV cell by cell on every row (indexed value, base value, result, base date, HubSpot value,
+  change).
 - `render-dv.mjs <file.xlsx> <out.png>` draws a workbook from the widths, heights, fonts and formats the file stores and
   reports every cell whose text does not fit its box. No spreadsheet program is installed on the build machine, so this is
   the stand-in for opening the file.
@@ -237,3 +245,8 @@ script itself (no referrer, nothing from the file).
   checks pass, the independent check still matches 37/37, the drawing check finds no cut-off cell in three synthetic
   workbooks, and on the real list (totals only, in memory) every listed ID, dollar value and date is stored as a number with
   its format and no cell is cut off.
+- 2026-12-08 — added "Download results (Excel)": every row in the same formatted workbook (Van asked for the HubSpot
+  download to look the same). It is a third download, not a replacement: the import needs the headings in row 1 of a plain
+  file, so the CSV is unchanged. QA: 90 page checks pass (the workbook equals the CSV on every row), the independent check
+  still matches 37/37, no cut-off cell in six synthetic workbooks, and on the real list (totals only, in memory) the
+  workbook's indexed value is the page's on every row.

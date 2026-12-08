@@ -209,6 +209,7 @@ table.pi td.flags{min-width:200px}
         <button type="button" class="pi-btn" id="btnCols">Columns</button>
         <button type="button" class="pi-btn" id="btnClear">Clear</button>
         <button type="button" class="pi-btn" id="btnDv">Download desktop valuations</button>
+        <button type="button" class="pi-btn" id="btnXl">Download results (Excel)</button>
         <button type="button" class="pi-btn primary" id="btnCsv">Download CSV for HubSpot</button>
       </div>
     </div>
@@ -871,9 +872,9 @@ function saveBlob(blob, name){
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-/* ── the desktop-valuation list: a formatted workbook ────────────────────────
-   A person reads this list, and a CSV opens with cut-off columns, bare numbers and long
-   record IDs in scientific notation, so it is a workbook: money as $, real dates, columns
+/* ── the formatted workbooks: the desktop-valuation list, and every row ──────
+   A person reads these, and a CSV opens with cut-off columns, bare numbers and long
+   record IDs in scientific notation, so each is a workbook: money as $, real dates, columns
    wide enough to read. Built with ExcelJS, fetched on the first download (the Data
    Extractor's loader and look). The HubSpot file stays a CSV, the format its import reads. */
 const EXCELJS = { src: 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js', sri: 'sha384-Pqp51FUN2/qzfxZxBCtF0stpc9ONI6MYZpVqmo8m20SoaQCzf+arZvACkLkirlPz' };
@@ -898,23 +899,37 @@ const X = { ink: 'FF171B24', gray: 'FF63666A', rule: 'FFD9D9D6', white: 'FFFFFFF
 const xfont = (size, bold, argb) => ({ name: 'Arial', size, bold: !!bold, color: { argb: argb || X.ink } });
 const DV_FMT = { money: '$#,##0', pct: '+0.0%;-0.0%;0.0%', date: 'd mmm yyyy' };
 const dvWhy = r => r.res.status === 'indexed' ? 'Too few council sales: indexed on the ' + r.res.l.name + ' capital-city series' : r.res.why.charAt(0).toUpperCase() + r.res.why.slice(1);
-/* h: heading · w: width · t: id | money | pct | date (else text) · wrap · opt: left out when no row has one */
-const DV_COLS = [
-  { h: 'Record ID', w: 15, t: 'id', v: r => r.rec.recordId },
-  { h: 'Property', w: 50, wrap: true, v: r => r.rec.name },
-  { h: 'Council', w: 22, wrap: true, opt: true, v: r => r.cn ? r.cn.name : '' },
-  { h: 'Type', w: 14, wrap: true, v: r => r.noType && !r.typeHand ? r.rec.ptype || 'Not set' : TYPE_NAME[r.res.t] },   /* not a house or unit: the export's own word for it */
-  { h: 'Why it needs a valuation', w: 34, wrap: true, v: dvWhy },
-  { h: 'Base value', w: 14, t: 'money', v: r => r.base ? r.base.value : null },
-  { h: 'Base from', w: 17, v: r => r.base ? r.base.src : '' },
-  { h: 'Base date', w: 13, t: 'date', v: r => r.base ? r.base.date : null },
-  { h: 'Indexed value (capital-city series)', w: 17, t: 'money', opt: true, v: r => r.res.value },
-  { h: 'Change', w: 10, t: 'pct', opt: true, v: r => r.res.status === 'indexed' ? r.res.change : null },
-  { h: 'HubSpot value now', w: 15, t: 'money', opt: true, v: r => r.rec.curVal > 0 ? r.rec.curVal : null },
-  /* the flags, one a line, less the ones that only say the reason again */
-  { h: 'Notes', w: 50, wrap: true, opt: true, v: r => r.res.flags.filter(f => !['typeinf', 'notype', 'prehistory'].includes(f[0])).map(f => f[1]).filter(t => t.toLowerCase() !== dvWhy(r).toLowerCase()).join('\n') },
-  { h: 'Advisor', w: 18, wrap: true, opt: true, v: r => r.rec.advisor },
-];
+/* h: heading · w: width · t: id | money | pct | date (else text) · wrap · b: bold · opt: left out when no row has one */
+const XC = {
+  id: { h: 'Record ID', w: 15, t: 'id', v: r => r.rec.recordId },
+  name: { h: 'Property', w: 50, wrap: true, b: true, v: r => r.rec.name },
+  council: { h: 'Council', w: 22, wrap: true, opt: true, v: r => r.cn ? r.cn.name : '' },
+  type: { h: 'Type', w: 14, wrap: true, v: r => r.noType && !r.typeHand ? r.rec.ptype || 'Not set' : TYPE_NAME[r.res.t] },   /* not a house or unit: the export's own word for it */
+  base: { h: 'Base value', w: 14, t: 'money', v: r => r.base ? r.base.value : null },
+  baseFrom: { h: 'Base from', w: 17, v: r => r.base ? r.base.src : '' },
+  baseDate: { h: 'Base date', w: 13, t: 'date', v: r => r.base ? r.base.date : null },
+  change: { h: 'Change', w: 10, t: 'pct', opt: true, v: r => r.res.status === 'indexed' ? r.res.change : null },
+  hub: { h: 'HubSpot value now', w: 15, t: 'money', opt: true, v: r => r.rec.curVal > 0 ? r.rec.curVal : null },
+  /* the flags, one a line, less the ones that only say the result again */
+  notes: { h: 'Notes', w: 50, wrap: true, opt: true, v: r => r.res.flags.filter(f => !['typeinf', 'notype', 'prehistory', 'after'].includes(f[0])).map(f => f[1]).filter(t => t.toLowerCase() !== r.res.why.toLowerCase()).join('\n') },
+  advisor: { h: 'Advisor', w: 18, wrap: true, opt: true, v: r => r.rec.advisor },
+};
+/* The two workbooks: the desktop-valuation list, and every row. The second is for reading; HubSpot's
+   import wants the headings in row 1 of a plain file, which is what the CSV is. */
+const XL = {
+  dv: { file: 'desktop-valuations', sheet: 'Desktop valuations', title: 'Desktop valuation list', rows: () => S.rows.filter(needsDv),
+    cols: [XC.id, XC.name, XC.council, XC.type, { h: 'Why it needs a valuation', w: 34, wrap: true, v: dvWhy }, XC.base, XC.baseFrom, XC.baseDate,
+      { h: 'Indexed value (capital-city series)', w: 17, t: 'money', opt: true, v: r => r.res.value }, XC.change, XC.hub, XC.notes, XC.advisor],
+    sub: rows => rows.length + (rows.length === 1 ? ' property' : ' properties'),
+    note: 'On this list: properties the tool did not index, and properties indexed on a capital-city series because their council had too few sales. Base value is the purchase price, or a newer manual appraisal.' },
+  all: { file: 'results', sheet: 'Indexed values', title: 'Portfolio indexation', rows: () => S.rows,
+    cols: [XC.id, XC.name, XC.council, XC.type, { h: 'Result', w: 36, wrap: true, v: resultText }, XC.base, XC.baseFrom, XC.baseDate,
+      { h: 'Indexed value', w: 15, t: 'money', b: true, v: r => r.res.value }, XC.change, XC.hub, XC.notes, XC.advisor],
+    sub: rows => { const n = s => rows.filter(r => r.res.status === s).length;
+      return [[rows.length, rows.length === 1 ? 'property' : 'properties'], [n('indexed'), 'indexed'], [n('after'), 'kept at base'], [n('sold'), 'sold'], [n('fail'), 'not indexed']]
+        .filter((p, i) => !i || p[0]).map(p => p[0].toLocaleString('en-AU') + ' ' + p[1]).join(' · '); },
+    note: 'Indexed value = base value × (the council’s 12-month median sale price in the latest month ÷ the same council’s median in the base month), rounded once to the nearest $1,000. Base value is the purchase price, or a newer manual appraisal.' },
+};
 /* The lines a text takes in a wrapped column, measured word by word in the cell's own font, so a row
    is made tall enough to show all of it (a spreadsheet does not grow a row it is given a height for).
    A width unit is 7 pixels; 14 come off for the indent and for a spreadsheet drawing text a little wider. */
@@ -929,18 +944,18 @@ function dvLines(text, w, bold){
       if (wide(word) > max) k += Math.floor(wide(word) / max); });       /* a word longer than the line breaks inside itself */
     return n + k; }, 0);
 }
-function dvWorkbook(rows, logo){
-  const cols = DV_COLS.filter(c => !c.opt || rows.some(r => !isBlank(c.v(r)))), H0 = 5, d = new Date();
+function listWorkbook(L, rows, logo){
+  const cols = L.cols.filter(c => !c.opt || rows.some(r => !isBlank(c.v(r)))), H0 = 5, d = new Date();
   const wb = new ExcelJS.Workbook(); wb.creator = wb.company = 'Performance Property'; wb.created = d;
-  const ws = wb.addWorksheet('Desktop valuations', { properties: { tabColor: { argb: X.teal } }, views: [{ state: 'frozen', xSplit: 2, ySplit: H0, showGridLines: false }] });
+  const ws = wb.addWorksheet(L.sheet, { properties: { tabColor: { argb: X.teal } }, views: [{ state: 'frozen', xSplit: 2, ySplit: H0, showGridLines: false }] });
   /* the ID column fits the longest ID: a number too wide for its column shows as ##### */
   cols.forEach((c, i) => { ws.getColumn(i + 1).width = c.t === 'id' ? Math.max(c.w, ...rows.map(r => Math.ceil(String(c.v(r)).length * 1.1) + 3)) : c.w; });
   /* rows 1 to 3: logo, title, one line of context */
   ws.getRow(1).height = 31; ws.getRow(2).height = 23; ws.getRow(3).height = 15; ws.getRow(4).height = 7;
   if (logo) ws.addImage(wb.addImage({ base64: logo, extension: 'png' }), { tl: { col: 0.06, row: 0.1 }, ext: { width: 175, height: 35 }, editAs: 'oneCell' });
   else Object.assign(ws.getCell(1, 1), { value: 'Performance Property', font: xfont(12, true, X.teal), alignment: { vertical: 'middle' } });
-  Object.assign(ws.getCell(2, 1), { value: 'Desktop valuation list', font: xfont(14, true), alignment: { vertical: 'middle' } });
-  Object.assign(ws.getCell(3, 1), { value: rows.length + (rows.length === 1 ? ' property' : ' properties') + ' · market data to ' + mLabel(S.latest) + ' · downloaded ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear(),
+  Object.assign(ws.getCell(2, 1), { value: L.title, font: xfont(14, true), alignment: { vertical: 'middle' } });
+  Object.assign(ws.getCell(3, 1), { value: L.sub(rows) + ' · market data to ' + mLabel(S.latest) + ' · downloaded ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear(),
     font: xfont(9, false, X.gray), alignment: { vertical: 'middle' } });
   const right = c => c.t === 'money' || c.t === 'pct' || c.t === 'date';
   ws.getRow(H0).height = 30;
@@ -955,28 +970,27 @@ function dvWorkbook(rows, logo){
       else if (c.t === 'date') { if (v) { cell.value = new Date(v + 'T00:00:00Z'); cell.numFmt = DV_FMT.date; } }
       else if (c.t) { if (v != null) { cell.value = v; cell.numFmt = DV_FMT[c.t]; } }
       else cell.value = v || '';
-      if (c.wrap) lines = Math.max(lines, dvLines(v || '', c.w, i === 1));
-      cell.font = c.t === 'id' ? xfont(10, false, X.gray) : xfont(10, i === 1);
+      if (c.wrap) lines = Math.max(lines, dvLines(v || '', c.w, c.b));
+      cell.font = c.t === 'id' ? xfont(10, false, X.gray) : xfont(10, c.b);
       cell.alignment = { horizontal: right(c) ? 'right' : 'left', vertical: 'middle', wrapText: !!c.wrap, indent: right(c) ? 0 : 1 };
       cell.border = { bottom: { style: 'thin', color: { argb: X.rule } } };
     });
     row.height = lines * 13 + 7;
   });
-  Object.assign(ws.getCell(H0 + rows.length + 2, 1), { font: xfont(9, false, X.gray),
-    value: 'On this list: properties the tool did not index, and properties indexed on a capital-city series because their council had too few sales. Base value is the purchase price, or a newer manual appraisal.' });
+  Object.assign(ws.getCell(H0 + rows.length + 2, 1), { font: xfont(9, false, X.gray), value: L.note });
   Object.assign(ws.pageSetup, { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: H0 + ':' + H0,
     margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.55, header: 0.25, footer: 0.25 } });
-  ws.headerFooter.oddFooter = '&L&8Performance Property · Portfolio Indexation · desktop valuation list&R&8Page &P of &N';
+  ws.headerFooter.oddFooter = '&L&8Performance Property · Portfolio Indexation · ' + L.title.toLowerCase() + '&R&8Page &P of &N';
   return wb.xlsx.writeBuffer();
 }
-async function downloadDv(){
-  const rows = S.rows.filter(needsDv), btn = $('#btnDv');
+async function downloadXlsx(L, btn){
+  const rows = L.rows();
   if (!rows.length) { toast('No rows to download', true); return; }
   btn.disabled = true;
   try {
     await loadExcelJs();
-    saveBlob(new Blob([await dvWorkbook(rows, await loadLogo())], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
-      'portfolio-indexation-desktop-valuations-as-at-' + S.latest + '.xlsx');
+    saveBlob(new Blob([await listWorkbook(L, rows, await loadLogo())], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+      'portfolio-indexation-' + L.file + '-as-at-' + S.latest + '.xlsx');
   } catch (e) { toast((e && e.message) || 'The download failed. Try again.', true); }
   btn.disabled = false;
 }
@@ -1001,7 +1015,8 @@ function wire(){
     const tr = e.target.closest('tr[data-i]'); if (tr) explain(+tr.dataset.i); });
   $('#drBody').addEventListener('click', e => { const f = e.target.closest('[data-flip]'); if (f) flip(+f.dataset.flip); });
   $('#btnCsv').addEventListener('click', () => download(S.rows, 'portfolio-indexation-hubspot'));
-  $('#btnDv').addEventListener('click', downloadDv);
+  $('#btnDv').addEventListener('click', e => downloadXlsx(XL.dv, e.currentTarget));
+  $('#btnXl').addEventListener('click', e => downloadXlsx(XL.all, e.currentTarget));
   $('#btnCols').addEventListener('click', () => renderMap(false));
   $('#btnClear').addEventListener('click', clearAll);
   $('#drClose').addEventListener('click', () => showDrawer(false));
