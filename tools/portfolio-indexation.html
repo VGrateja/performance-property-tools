@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Portfolio Indexation &mdash; Performance Property</title>
+<link rel="icon" href="../assets/logo.png" type="image/png"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,400&display=swap" rel="stylesheet">
+<!-- OS chrome -->
+<script src="../shared/os-chrome.js?v=ea374003"></script>
+<link rel="stylesheet" href="../shared/os-theme.css?v=bcea6d52"/>
+<!-- SheetJS: reads an XLSX export in the browser (the file never leaves the page) — the build Sold Check uses. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<style>
+/* ═══════════════════════════════════════════════════════════════════════════
+   PORTFOLIO INDEXATION — the January re-value of every client property for the
+   annual portfolio review, worked out here instead of by a HubSpot chain.
+   Van, 2026-12-08: the hub does the indexation; HubSpot supplies the list (an
+   export uploaded here) and receives the results (the CSV this page writes).
+
+   Method: indexed value = base value x med12(council, type, latest month)
+   / med12(council, type, base month), recomputed from the base every run and
+   rounded once to the nearest $1,000. med12 = Cotality's 12-month median sale
+   price, council level, from the Data Forge (forge_cl_suburbs, mig 083).
+
+   PRIVACY: the uploaded file lives in this tab's memory only. Nothing from it
+   is saved to Supabase, localStorage, sessionStorage, telemetry or logs, and a
+   reload clears it. Only postcodes (or a suburb name when the address has no
+   postcode) go to the database, as search filters for market data.
+   pp-os note: docs/pp-os-migration/portfolio-indexation.md
+   ═══════════════════════════════════════════════════════════════════════════ */
+:root{
+  --pi-ink:#F4F6F8; --pi-ink2:rgba(220,228,240,0.74); --pi-mut:rgba(220,228,240,0.52);
+  --pi-teal:#00A0B4; --pi-teal-soft:rgba(0,160,180,0.16);
+  --pi-border:rgba(255,255,255,0.12); --pi-border2:rgba(255,255,255,0.2);
+  --pi-surface:rgba(255,255,255,0.045); --pi-surface2:rgba(255,255,255,0.07);
+  --pi-solid:#141A28; --pi-head:#1a2130; --pi-panel:#121826; --pi-scrim:rgba(5,8,14,0.6);
+  /* chips — the Sold Check accents: info Celestial Blue, ok Green, review Yellow, blocked Red, neutral Dark Gray */
+  --pi-info:#54A6DE; --pi-info-bg:rgba(84,166,222,0.16);
+  --pi-ok:#8fd072; --pi-ok-bg:rgba(113,179,87,0.18);
+  --pi-warn:#FFA91F; --pi-warn-bg:rgba(255,169,31,0.16);
+  --pi-unk:rgba(220,228,240,0.7); --pi-unk-bg:rgba(255,255,255,0.08);
+  --pi-bad:#ff6b86; --pi-bad-bg:rgba(231,35,71,0.15);
+  --pi-pos:#8fd072; --pi-neg:#ff6b86;
+}
+[data-theme="light"]{
+  --pi-ink:#171B24; --pi-ink2:#3a4150; --pi-mut:#63666A;
+  --pi-border:#e4e8ee; --pi-border2:#cfd6df;
+  --pi-surface:#ffffff; --pi-surface2:#f4f6f9; --pi-solid:#ffffff; --pi-head:#f4f6f9; --pi-panel:#ffffff; --pi-scrim:rgba(23,27,36,0.35);
+  --pi-info:#1f6fa6; --pi-info-bg:rgba(84,166,222,0.16);
+  --pi-ok:#3f8a2a; --pi-ok-bg:rgba(113,179,87,0.18);
+  --pi-warn:#a86500; --pi-warn-bg:rgba(255,169,31,0.18);
+  --pi-unk:#63666A; --pi-unk-bg:rgba(99,102,106,0.12);
+  --pi-bad:#c4173a; --pi-bad-bg:rgba(231,35,71,0.12);
+  --pi-pos:#3f8a2a; --pi-neg:#c4173a;
+}
+*{box-sizing:border-box}
+html,body{overflow-x:hidden}
+.pi-main{max-width:1440px;margin:0 auto;padding:8px 22px 110px;color:var(--pi-ink);font-family:'Montserrat',sans-serif}
+.pi-head h1{margin:2px 0 2px;font-size:26px;font-weight:800;letter-spacing:-0.01em}
+.pi-eyebrow{font-size:11px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--pi-teal)}
+.pi-head p{color:var(--pi-ink2);max-width:900px;margin:4px 0 12px;font-size:13.5px;line-height:1.5}
+.pi-meta{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12px;color:var(--pi-ink2);margin:2px 0 12px}
+.pi-meta b{color:var(--pi-ink)}
+.pi-drop{border:1.5px dashed var(--pi-border2);border-radius:14px;padding:20px;text-align:center;color:var(--pi-ink2);background:var(--pi-surface);margin:0 0 14px;font-size:13px;line-height:1.55}
+.pi-drop.over{border-color:var(--pi-teal);background:var(--pi-teal-soft)}
+.pi-drop b{color:var(--pi-ink)}
+.pi-drop .pi-btn{margin:8px 0 6px}
+.pi-priv{font-size:11.5px;color:var(--pi-mut)}
+.pi-stats{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+.pi-stat{border:1px solid var(--pi-border);background:var(--pi-surface);border-radius:12px;padding:8px 14px;min-width:110px}
+.pi-stat b{display:block;font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}
+.pi-stat span{font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--pi-mut)}
+.pi-stat.asat b{color:var(--pi-teal)}
+.pi-why{font-size:12px;color:var(--pi-ink2);margin:0 0 12px;line-height:1.6}
+.pi-why b{color:var(--pi-ink)}
+.pi-bar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end;margin-bottom:10px}
+.pi-field{display:flex;flex-direction:column;gap:4px;min-width:0}
+.pi-field>span{font-size:10.5px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--pi-mut)}
+/* every <select> and input: opaque background, explicit text colour */
+.pi-field select, .pi-field input{appearance:auto;border:1px solid var(--pi-border2);border-radius:9px;background:var(--pi-solid);color:var(--pi-ink);font:600 13px 'Montserrat',sans-serif;padding:7px 9px;min-width:0;max-width:100%}
+.pi-field select option{background:var(--pi-solid);color:var(--pi-ink)}
+.pi-field select:focus, .pi-field input:focus{outline:2px solid var(--pi-teal-soft);border-color:var(--pi-teal)}
+.pi-search{width:240px}
+.pi-seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--pi-border2);border-radius:10px;overflow:hidden;background:var(--pi-solid)}
+.pi-seg button{appearance:none;border:0;background:transparent;color:var(--pi-ink2);font:700 12.5px 'Montserrat',sans-serif;padding:7px 11px;cursor:pointer;border-right:1px solid var(--pi-border)}
+.pi-seg button:last-child{border-right:0}
+.pi-seg button:hover{color:var(--pi-ink);background:var(--pi-surface2)}
+.pi-seg button.on{background:var(--pi-teal);color:#fff}
+.pi-actions{margin-left:auto;display:flex;flex-wrap:wrap;gap:8px}
+.pi-btn{appearance:none;border:1px solid var(--pi-border2);border-radius:10px;background:var(--pi-solid);color:var(--pi-ink);font:700 12.5px 'Montserrat',sans-serif;padding:7px 13px;cursor:pointer;white-space:nowrap}
+.pi-btn:hover{border-color:var(--pi-teal);color:var(--pi-teal)}
+.pi-btn.primary{background:var(--pi-teal);border-color:var(--pi-teal);color:#fff}
+.pi-btn.primary:hover{filter:brightness(1.08);color:#fff}
+.pi-btn:disabled{opacity:.5;cursor:default}
+.pi-btn.sm{padding:5px 10px;font-size:12px}
+.pi-wrap{border:1px solid var(--pi-border);border-radius:14px;background:var(--pi-surface);overflow:auto;max-height:calc(100vh - 300px);min-height:200px}
+table.pi{border-collapse:separate;border-spacing:0;font-size:12.5px;min-width:100%}
+table.pi th, table.pi td{padding:7px 11px;border-bottom:1px solid var(--pi-border);text-align:left;vertical-align:top;font-variant-numeric:tabular-nums}
+table.pi thead th{position:sticky;top:0;background:var(--pi-head);color:var(--pi-ink2);font-weight:700;font-size:11.5px;z-index:2;white-space:nowrap}
+table.pi tbody tr{cursor:pointer}
+table.pi tbody tr:hover td{background:var(--pi-surface2)}
+table.pi td.num, table.pi th.num{text-align:right;white-space:nowrap}
+table.pi td.addr{min-width:220px;font-weight:600;color:var(--pi-ink)}
+table.pi td .sub{display:block;color:var(--pi-mut);font-size:11.5px;font-weight:500}
+table.pi td.flags{min-width:200px}
+.pi-pos{color:var(--pi-pos);font-weight:700}
+.pi-neg{color:var(--pi-neg);font-weight:700}
+.pi-dash{color:var(--pi-mut)}
+.chip{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.02em;white-space:nowrap;margin:0 4px 4px 0}
+.chip.bad{background:var(--pi-bad-bg);color:var(--pi-bad)}
+.chip.warn{background:var(--pi-warn-bg);color:var(--pi-warn)}
+.chip.info{background:var(--pi-info-bg);color:var(--pi-info)}
+.chip.unk{background:var(--pi-unk-bg);color:var(--pi-unk)}
+.chip.ok{background:var(--pi-ok-bg);color:var(--pi-ok)}
+.chip.dv{background:var(--pi-teal-soft);color:var(--pi-teal)}
+.pi-type{appearance:none;border:1px solid var(--pi-border2);border-radius:999px;background:var(--pi-solid);color:var(--pi-ink);font:700 11.5px 'Montserrat',sans-serif;padding:3px 10px;cursor:pointer;white-space:nowrap}
+.pi-type:hover{border-color:var(--pi-teal);color:var(--pi-teal)}
+.pi-type.hand{border-color:var(--pi-teal);color:var(--pi-teal)}
+.pi-empty{padding:40px 20px;text-align:center;color:var(--pi-mut);font-size:13.5px}
+.pi-note{color:var(--pi-mut);font-size:12px;margin-top:12px;line-height:1.6;max-width:1000px}
+.pi-note b{color:var(--pi-ink2)}
+.pi-err{background:var(--pi-bad-bg);color:var(--pi-bad);border-radius:10px;padding:9px 12px;font-size:12.5px;font-weight:600;margin:0 0 12px}
+.pi-err[hidden], [hidden]{display:none !important}
+/* column mapping */
+.pi-map{border:1px solid var(--pi-border);border-radius:14px;background:var(--pi-surface);padding:14px 16px;margin:0 0 14px}
+.pi-map h3{margin:0 0 4px;font-size:14px;font-weight:800}
+.pi-map p{margin:0 0 10px;font-size:12.5px;color:var(--pi-ink2)}
+.pi-map-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px 14px;margin-bottom:12px}
+.pi-map-grid .pi-field select{width:100%}
+.pi-map-grid .req>span::after{content:' *';color:var(--pi-bad)}
+/* explain drawer */
+.pi-scrimbg{position:fixed;inset:0;background:var(--pi-scrim);z-index:900;opacity:0;pointer-events:none;transition:opacity .18s}
+.pi-scrimbg.on{opacity:1;pointer-events:auto}
+.pi-dr{position:fixed;top:0;right:0;bottom:0;width:min(620px,100vw);background:var(--pi-panel);border-left:1px solid var(--pi-border2);z-index:901;transform:translateX(102%);transition:transform .2s ease;display:flex;flex-direction:column;color:var(--pi-ink);font-family:'Montserrat',sans-serif;box-shadow:-12px 0 40px rgba(0,0,0,.3)}
+.pi-dr.on{transform:none}
+.pi-dr-head{display:flex;align-items:flex-start;gap:10px;padding:16px 18px 12px;border-bottom:1px solid var(--pi-border)}
+.pi-dr-head h2{margin:0;font-size:17px;font-weight:800;line-height:1.3;overflow-wrap:anywhere}
+.pi-dr-head .sub{font-size:12px;color:var(--pi-mut);margin-top:3px}
+.pi-dr-head .x{margin-left:auto;flex:none}
+.pi-dr-body{flex:1;overflow:auto;padding:14px 18px 60px}
+.pi-sec{margin:0 0 16px}
+.pi-sec h4{margin:0 0 8px;font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--pi-teal)}
+.pi-big{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}
+.pi-big small{display:block;font-size:12px;font-weight:600;color:var(--pi-mut)}
+.pi-kv{display:grid;grid-template-columns:160px minmax(0,1fr);gap:5px 12px;font-size:13px;margin:0}
+.pi-kv dt{color:var(--pi-mut);font-weight:600}
+.pi-kv dd{margin:0;color:var(--pi-ink);overflow-wrap:anywhere}
+.pi-series{border-collapse:collapse;font-size:12.5px;width:100%}
+.pi-series th, .pi-series td{padding:5px 8px;border-bottom:1px solid var(--pi-border);text-align:left}
+.pi-series th{color:var(--pi-mut);font-weight:700;font-size:11.5px}
+.pi-series td.num, .pi-series th.num{text-align:right;font-variant-numeric:tabular-nums}
+.pi-series tr.off td{color:var(--pi-mut);text-decoration:line-through}
+.pi-calc{background:var(--pi-surface2);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.75;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.pi-calc b{color:var(--pi-ink)}
+.pi-flagl{margin:0;padding-left:18px;font-size:13px;line-height:1.55;color:var(--pi-ink2)}
+.pi-toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--pi-teal);color:#fff;font:700 12.5px 'Montserrat',sans-serif;padding:9px 16px;border-radius:999px;box-shadow:0 8px 24px rgba(0,0,0,.25);opacity:0;pointer-events:none;transition:opacity .2s;z-index:1000;max-width:calc(100vw - 32px);text-align:center}
+.pi-toast.show{opacity:1}
+.pi-toast.bad{background:#E72347}
+@media (max-width: 640px){
+  .pi-main{padding:6px 16px 110px}
+  .pi-head h1{font-size:22px}
+  .pi-search{width:100%}
+  .pi-bar .pi-field.grow{flex:1 1 100%}
+  .pi-actions{margin-left:0;width:100%}
+  .pi-wrap{max-height:none}
+  .pi-kv{grid-template-columns:120px minmax(0,1fr)}
+  .pi-stat{min-width:0;flex:1 1 40%}
+}
+@media print{.pi-bar,.pi-actions,.pi-drop{display:none} .pi-wrap{max-height:none;overflow:visible;border:0}}
+</style>
+</head>
+<body>
+<div class="pi-main" id="piMain">
+  <div class="pi-head">
+    <div class="pi-eyebrow">The Vault · Annual portfolio review</div>
+    <h1>Portfolio Indexation</h1>
+    <p>Re-values each client property from what was paid (or a later manual appraisal) by how much its council's 12-month median sale price has moved since, using Cotality data from the Data Forge. Upload the HubSpot export, check the flags, then download the CSV for HubSpot and the list of properties that need a desktop valuation.</p>
+  </div>
+  <div class="pi-meta" id="piMeta">Loading market data…</div>
+  <div class="pi-err" id="piErr" hidden></div>
+
+  <div class="pi-drop" id="piDrop">
+    <div><b>Upload the HubSpot export</b> (CSV or XLSX)</div>
+    <button type="button" class="pi-btn primary" id="btnPick">Choose file</button>
+    <div>or drop it here</div>
+    <div class="pi-priv">The file stays in this browser tab. Nothing from it is saved or sent anywhere, and reloading the page clears it.</div>
+  </div>
+  <input type="file" id="piFile" accept=".csv,.xlsx,.xls,.xlsm,text/csv" hidden>
+
+  <div class="pi-map" id="piMap" hidden></div>
+
+  <section id="piResults" hidden>
+    <div class="pi-stats" id="piStats"></div>
+    <div class="pi-why" id="piWhy"></div>
+    <div class="pi-bar">
+      <div class="pi-field"><span>Show</span>
+        <div class="pi-seg" id="fShow">
+          <button type="button" data-f="all" class="on">All</button>
+          <button type="button" data-f="indexed">Indexed</button>
+          <button type="button" data-f="not">Not indexed</button>
+          <button type="button" data-f="dv">Needs desktop valuation</button>
+          <button type="button" data-f="flagged">Flagged</button>
+        </div>
+      </div>
+      <label class="pi-field grow"><span>Search</span><input id="fSearch" class="pi-search" type="search" placeholder="Address, suburb or record ID" autocomplete="off"></label>
+      <div class="pi-actions">
+        <button type="button" class="pi-btn" id="btnCols">Columns</button>
+        <button type="button" class="pi-btn" id="btnClear">Clear</button>
+        <button type="button" class="pi-btn" id="btnDv">Download desktop valuations</button>
+        <button type="button" class="pi-btn primary" id="btnCsv">Download CSV for HubSpot</button>
+      </div>
+    </div>
+    <div class="pi-meta" id="piCount"></div>
+    <div class="pi-wrap" id="piWrap"></div>
+  </section>
+
+  <div class="pi-note" id="piNote">
+    <b>How a value is worked out.</b> Indexed value = base value × (council's 12-month median sale price in the latest month ÷ the same council's median in the base month), house or unit, rounded once to the nearest $1,000. It is worked out again from the base every run; nothing is chained from last month's figure.
+    <b>Base</b> = the purchase price at the contract-date month (the unconditional date when there is no contract date), unless the row has a manual appraisal value and date after the purchase, then that appraisal at its month.
+    <b>Council</b> = the suburb's council in the latest month (matched by suburb name and postcode), read in the base month under whatever name Cotality used then ("Darwin (C)" and "Darwin" are one council).
+    <b>Thin data</b>: when the council has no median at either month, or fewer than <span data-k="min">20</span> sales in the 12 months behind it, the state's capital-city series is used instead and the row is flagged (Cotality publishes no rest-of-state series).
+    <b>Large move</b>: a change of <span data-k="big">20</span>% or more either way at <span data-k="bigpa">15</span>% a year or faster, or any fall of <span data-k="fall">10</span>% or more, is flagged for review.
+    <b>Not indexed</b>: sold (the export's Sold Date); no purchase price or date; suburb not matched; bought before July 2018, where the Forge has no council history (a manual appraisal is needed); bought in or after the latest market month, which keeps the purchase price.
+    <b>Needs a desktop valuation</b> = every row that could not be indexed (sold rows aside) plus every row indexed on the capital-city fallback. Large moves, inferred types and register differences are flagged for a look, not sent for valuation.
+    <b>Registers</b>: each address is checked against the Sold Check register and the IRR register, read with your own sign-in. Purchase prices are compared to the dollar; dates differ when the register's date is more than <span data-k="slack">90</span> days from both the contract and the unconditional date.
+  </div>
+</div>
+
+<!-- explain drawer -->
+<div class="pi-scrimbg" id="drScrim"></div>
+<aside class="pi-dr" id="dr" aria-hidden="true">
+  <div class="pi-dr-head"><div><h2 id="drTitle"></h2><div class="sub" id="drSub"></div></div><button type="button" class="pi-btn sm x" id="drClose">Close</button></div>
+  <div class="pi-dr-body" id="drBody"></div>
+</aside>
+<div class="pi-toast" id="piToast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.3" integrity="sha384-l8ah+VgaWtk1mvOe9VC+OirC6qHFF4yH7l7mKRidV9MSti3E9F463bMp6ZVN4kuC" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="../shared/supabase-client.js?v=afefc0c4"></script>
+<script src="../shared/tool-registry.js?v=acb27d93"></script>
+<script src="../shared/desktop-pins.js?v=e2416017"></script>
+<script src="../shared/auth.js?v=9415a2d5"></script>
+<script src="../shared/auth-gate.js?v=d932af86"></script>
+<script src="../shared/pp-telemetry.js?v=a1e39d4f"></script>
+<script src="../shared/fit-screen.js?v=1ea58579"></script>
+<script>
+'use strict';
+PP_OS.initChrome({ name: 'Portfolio Indexation', section: 'vault' });
+
+const $ = s => document.querySelector(s);
+const esc = s => window.PP_escapeHtml(s);
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+/* ═══ the rules (stated on the page in #piNote) ═════════════════════════════ */
+const FIRST_MONTH = '2018-07';   /* the Forge's first month of council data */
+const MIN_SALES = 20;            /* fewer sales behind a council's 12-month median = thin: the repo's rule (build-cl-region-history) */
+const BIG_MOVE = 0.20, BIG_MOVE_PA = 0.15, BIG_FALL = 0.10;
+const DATE_SLACK_DAYS = 90;      /* a register date this far from both export dates is a different date */
+
+/* Everything about the upload lives here, in memory only. Never write any of it to storage. */
+const S = {
+  latest: null, fileName: '', head: [], body: [], map: {}, rows: [], show: 'all', q: '', openI: null,
+  reg: { sc: null, irr: null, scMsg: 'reading…', irrMsg: 'reading…', ready: null },
+  forge: { subPc: new Map(), subName: new Map(), lga: new Map(), cap: new Map() },
+};
+
+/* ═══ pure helpers ═══════════════════════════════════════════════════════════
+   parseMoney / parseDate / parseCsv: copied from tools/sold-check.html. */
+const PLACEHOLDER = /^(not\s*sold|unknown|unk|n\/?a|na|nil|none|tbc|tba|-+|—|–|\?+)$/i;
+function isBlank(v){ return v == null || (typeof v === 'string' && v.trim() === ''); }
+function parseMoney(v){
+  if (isBlank(v)) return null;
+  if (typeof v === 'number') return isFinite(v) ? v : undefined;
+  let s = String(v).trim();
+  if (PLACEHOLDER.test(s)) return null;
+  s = s.replace(/^aud\s*/i, '').replace(/[$,\s]/g, '');
+  const m = s.match(/^(-?\d+(?:\.\d+)?)([km])?$/i);
+  if (!m) return undefined;
+  let n = parseFloat(m[1]);
+  if (m[2]) n *= m[2].toLowerCase() === 'k' ? 1e3 : 1e6;
+  return n;
+}
+const pad2 = n => String(n).padStart(2, '0');
+function isoOf(y, m, d){
+  if (!(y >= 1900 && y <= 2100 && m >= 1 && m <= 12 && d >= 1 && d <= 31)) return undefined;
+  const t = new Date(Date.UTC(y, m - 1, d));
+  if (t.getUTCMonth() !== m - 1) return undefined;
+  return y + '-' + pad2(m) + '-' + pad2(d);
+}
+const MON = { jan:1, feb:2, mar:3, apr:4, may:5, jun:6, jul:7, aug:8, sep:9, sept:9, oct:10, nov:11, dec:12 };
+/* a date cell, an Excel serial, or text: yyyy-mm-dd[ time] · d/m/yyyy · d mmm yyyy. Australian day-first. */
+function parseDate(v){
+  if (isBlank(v)) return null;
+  if (Object.prototype.toString.call(v) === '[object Date]') {
+    if (isNaN(v)) return undefined;
+    const t = new Date(v.getTime() + 12 * 3600e3);
+    return isoOf(t.getFullYear(), t.getMonth() + 1, t.getDate());
+  }
+  if (typeof v === 'number') {
+    if (v < 20000 || v > 80000) return undefined;
+    const t = new Date(Math.round((v - 25569) * 86400e3));
+    return isoOf(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate());
+  }
+  const s = String(v).trim();
+  if (PLACEHOLDER.test(s)) return null;
+  let m;
+  const yr = y => { y = +y; return y < 100 ? (y < 70 ? 2000 + y : 1900 + y) : y; };
+  if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return isoOf(+m[1], +m[2], +m[3]);
+  if ((m = s.match(/^(\d{1,2})[\/\-.](\d{1,2}|0\d\d)[\/\-.](\d{2}|\d{4})(?:\s.*)?$/))) return isoOf(yr(m[3]), +m[2], +m[1]) || isoOf(yr(m[3]), +m[1], +m[2]);
+  if ((m = s.match(/^(\d{1,2})[\/\-.\s]+([a-z]{3,9})[\/\-.\s,]+(\d{2}|\d{4})$/i))) { const mo = MON[m[2].toLowerCase().slice(0, 4)] || MON[m[2].toLowerCase().slice(0, 3)]; return mo ? isoOf(yr(m[3]), mo, +m[1]) : undefined; }
+  if ((m = s.match(/^([a-z]{3,9})\s+(\d{1,2}),?\s+(\d{4})$/i))) { const mo = MON[m[1].toLowerCase().slice(0, 3)]; return mo ? isoOf(+m[3], mo, +m[2]) : undefined; }
+  return undefined;
+}
+function parseCsv(text){
+  const s = String(text == null ? '' : text).replace(/^﻿/, ''), out = [];
+  let row = [], cell = '', q = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\r') continue;
+    if (q) { if (c === '"' && s[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; continue; }
+    if (c === '"') q = true;
+    else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '\n') { row.push(cell); out.push(row); row = []; cell = ''; }
+    else cell += c;
+  }
+  if (cell !== '' || row.length) { row.push(cell); out.push(row); }
+  return out;
+}
+const normHead = s => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, '');
+const mIdx = m => +m.slice(0, 4) * 12 + (+m.slice(5, 7)) - 1;
+const mLabel = m => m ? MONTHS[+m.slice(5, 7) - 1] + ' ' + m.slice(0, 4) : '';
+function monthEnd(m){ const y = +m.slice(0, 4), mo = +m.slice(5, 7); return m + '-' + pad2(new Date(Date.UTC(y, mo, 0)).getUTCDate()); }
+const dayDiff = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / 864e5;
+const num = v => { if (v == null || v === '') return null; const n = Number(v); return isFinite(n) ? n : null; };
+const money = v => v == null ? '' : (v < 0 ? '-$' : '$') + Math.round(Math.abs(v)).toLocaleString('en-AU');
+const pct = (v, d) => v == null ? '' : (v > 0 ? '+' : '') + (v * 100).toFixed(d == null ? 1 : d) + '%';
+const round1000 = v => Math.round(v / 1000) * 1000;
+const likeEsc = s => String(s).replace(/[\\%_]/g, c => '\\' + c);
+
+/* ═══ councils ═══════════════════════════════════════════════════════════════
+   Cotality has spelled one council several ways since 2018 ("Darwin (C)" in
+   2018-08..2023-06, "Darwin" before and after). canonLga() is the repo's rule
+   (scripts/build-cl-start-medians.mjs, tools/data-extractor.html); LGA_ALIAS is
+   the respellings it misses (scripts/build-cl-region-history.mjs). Checked on
+   2026-12-08 over all 98 Forge months: 502 of 586 council keys have every month;
+   the rest are councils that only exist in 2018-07 (that month's file still
+   used pre-2016 boundaries), or only from 2023-07, or remote councils with gaps. */
+const canonLga = n => String(n || '').toUpperCase().replace(/\s*\([^)]*\)/g, ' ').replace(/&/g, ' ').replace(/[^A-Z0-9]+/g, ' ')
+  .replace(/\b(THE|AND)\b/g, ' ').replace(/\s+/g, ' ').trim().replace(/ (SHIRE|REGIONAL|CITY)$/, '');
+const LGA_ALIAS = { 'VIC|MORELAND': 'VIC|MERRI BEK', 'TAS|BREAK ODAY': 'TAS|BREAK O DAY', 'NSW|NAMBUCCA': 'NSW|NAMBUCCA VALLEY', 'NSW|WESTERN PLAINS': 'NSW|DUBBO',
+  'SA|MALLALA': 'SA|ADELAIDE PLAINS', 'SA|PORT PIRIE CITY DISTS': 'SA|PORT PIRIE', 'SA|LOWER EYRE PENINSULA': 'SA|LOWER EYRE' };
+function councilKey(st, name){ const k = st + '|' + canonLga(name); return LGA_ALIAS[k] || k; }
+const longestWord = k => k.split('|')[1].split(' ').sort((a, b) => b.length - a.length)[0] || '';
+
+/* ═══ addresses ═════════════════════════════════════════════════════════════ */
+const STATES = { 'NSW':'NSW', 'NEW SOUTH WALES':'NSW', 'VIC':'VIC', 'VICTORIA':'VIC', 'QLD':'QLD', 'QUEENSLAND':'QLD', 'SA':'SA', 'SOUTH AUSTRALIA':'SA',
+  'WA':'WA', 'WESTERN AUSTRALIA':'WA', 'TAS':'TAS', 'TASMANIA':'TAS', 'NT':'NT', 'NORTHERN TERRITORY':'NT', 'ACT':'ACT', 'AUSTRALIAN CAPITAL TERRITORY':'ACT' };
+const STATE_END = /[\s,]+(new south wales|victoria|queensland|south australia|western australia|tasmania|northern territory|australian capital territory|nsw|vic|qld|sa|wa|tas|nt|act)\.?$/i;
+function stateOfPostcode(pc){
+  const n = +pc; if (!pc || !isFinite(n)) return null;
+  if (n >= 800 && n <= 999) return 'NT';
+  if ((n >= 200 && n <= 299) || (n >= 2600 && n <= 2619) || (n >= 2900 && n <= 2920)) return 'ACT';
+  if (n >= 1000 && n <= 2999) return 'NSW';
+  if ((n >= 3000 && n <= 3999) || (n >= 8000 && n <= 8999)) return 'VIC';
+  if ((n >= 4000 && n <= 4999) || (n >= 9000 && n <= 9999)) return 'QLD';
+  if (n >= 5000 && n <= 5999) return 'SA';
+  if (n >= 6000 && n <= 6999) return 'WA';
+  if (n >= 7000 && n <= 7999) return 'TAS';
+  return null;
+}
+/* "<n> <street>, <Suburb>, <STATE or state name>, <postcode>" in its many forms:
+   "WA 6169", "Victoria", "Western Australia", "6169 WA", no commas at all. */
+function parseAddress(raw){
+  let s = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim().replace(/[\s,]+australia$/i, '');
+  let pc = null, st = null, m;
+  for (let k = 0; k < 2; k++) {
+    if (!pc && (m = s.match(/(?:^|[\s,]+)(\d{3,4})$/)) && m.index > 0) { pc = m[1].padStart(4, '0'); s = s.slice(0, m.index); }
+    if (!st && (m = s.match(STATE_END))) { st = STATES[m[1].toUpperCase()]; s = s.slice(0, m.index); }
+  }
+  s = s.replace(/[\s,]+$/, '');
+  const parts = s.split(',').map(x => x.trim()).filter(Boolean);
+  const pcState = stateOfPostcode(pc);
+  return { rest: s, suburb: parts.length > 1 ? parts[parts.length - 1] : null,
+    street: parts.length > 1 ? parts.slice(0, -1).join(', ') : s, state: st || pcState, stateFrom: st ? 'address' : (pcState ? 'postcode' : null), postcode: pc };
+}
+const normSub = s => ' ' + String(s || '').toUpperCase().replace(/['’`.]/g, '').replace(/[^A-Z0-9]+/g, ' ').replace(/\bMOUNT\b/g, 'MT').replace(/\bSAINT\b/g, 'ST').replace(/\s+/g, ' ').trim();
+const pcKey = pc => String(pc || '').replace(/^0+/, '');   /* the Forge holds NT postcodes without the leading zero */
+
+/* House or unit from the address — the IRR Calculator's rule (ptypeFromName): a
+   "12/34" address, a "U12," lead, or a Unit/Apartment/Apt/Flat/Villa/Townhouse prefix. */
+const PT_SPELT = /^\s*(?:unit|apt|apartment|flat|villa|townhouse|town\s*house)\b/i;
+const PT_ULEAD = /^\s*[uU]\s*\d+\s*[\/,\-]/;
+const PT_SLASH = /^\s*\d+[a-zA-Z]?\s*\/\s*\d/;
+function typeFromAddress(a){ const s = String(a || ''); return PT_SLASH.test(s) ? ['U', 'a "n/n" address'] : (PT_SPELT.test(s) || PT_ULEAD.test(s)) ? ['U', 'a unit word at the start of the address'] : ['H', 'no unit marker in the address']; }
+/* A written type (Sold Check's property_type) -> 'H' | 'U' | 'D' | null: the IRR Calculator's ptypeFromLabel. */
+function typeFromLabel(raw){
+  const s = String(raw || '').trim(); if (!s) return null;
+  if (/\b(dev|development|land|site|lot|block|subdivision)\b/i.test(s)) return 'D';
+  if (/\b(unit|apartment|apt|flat|strata|townhouse|town\s*house|villa)\b/i.test(s)) return 'U';
+  if (/\b(house|detached|semi|terrace|duplex|villa\s*home|fronter|cottage|dwelling)\b/i.test(s)) return 'H';
+  return null;
+}
+const TYPE_NAME = { H: 'House', U: 'Unit' };
+
+/* A loose key for finding the same property in the registers: unit/number,
+   street name and suburb; street types, states, postcodes and punctuation dropped. */
+const STREET_TYPES = /\b(street|st|road|rd|avenue|ave|av|drive|dr|court|ct|crescent|cres|cr|place|pl|lane|ln|parade|pde|terrace|tce|boulevard|blvd|bvd|highway|hwy|close|cl|circuit|cct|cir|way|grove|gr|gve|esplanade|esp|square|sq|mews|rise|loop|walk|row)\b/g;
+function addrKey(a){
+  let s = String(a == null ? '' : a).toLowerCase().replace(/['’`]/g, '').replace(/\./g, '');
+  s = s.replace(/^\s*(?:unit|apartment|apt|flat|villa|townhouse|u)\s*([a-z]?\d+[a-z]?)\s*[,\/\-]?\s*(?=\d)/, '$1/');
+  s = s.replace(/,/g, ' ').replace(/\s*\/\s*/g, '/').replace(/\s+/g, ' ').trim().replace(/\baustralia$/, '');
+  s = s.replace(/\b(new south wales|south australia|western australia|northern territory|australian capital territory|victoria|queensland|tasmania|nsw|vic|qld|sa|wa|tas|nt|act)\b/g, ' ');
+  s = s.replace(STREET_TYPES, ' ').replace(/\s+/g, ' ').trim();
+  return s.split(' ').filter((t, i) => i === 0 || !/^\d{3,4}$/.test(t)).join(' ');
+}
+
+/* ═══ reading the file ══════════════════════════════════════════════════════ */
+const FIELDS = [
+  { k: 'recordId', h: 'Record ID', req: true },
+  { k: 'name', h: 'Name', req: true },
+  { k: 'price', h: 'Actual Purchase / Sale Price $', req: true },
+  { k: 'contract', h: 'Contract Date', req: true },
+  { k: 'uncond', h: 'Unconditional Date' },
+  { k: 'manVal', h: 'Current Appraisal Value (Manual)' },
+  { k: 'manDate', h: 'Appraisal Date (Manual)' },
+  { k: 'curVal', h: 'Current Appraisal Value' },
+  { k: 'sold', h: 'Sold Date' },
+  { k: 'advisor', h: 'Advisor' },
+];
+async function readFile(file){
+  showErr('');
+  $('#piFile').value = '';                         /* the same file can be picked again */
+  let grid;
+  try {
+    if (/\.(xlsx|xls|xlsm)$/i.test(file.name)) {
+      if (!window.XLSX) throw new Error('The spreadsheet reader has not loaded. Reload the page, or upload the export as CSV.');
+      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      grid = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null });
+    } else grid = parseCsv(await file.text());
+  } catch (e) { showErr('That file could not be read: ' + (e.message || e)); return; }
+  grid = grid.filter(r => r && r.some(c => !isBlank(c)));
+  if (grid.length < 2) { showErr('That file has no rows under its header.'); return; }
+  let hi = grid.findIndex(r => r.some(c => ['recordid', 'name'].includes(normHead(c))));
+  if (hi < 0) hi = 0;
+  S.fileName = file.name;
+  S.head = grid[hi].map(c => String(c == null ? '' : c).trim());
+  S.body = grid.slice(hi + 1);
+  S.map = {};
+  const norm = S.head.map(normHead);
+  FIELDS.forEach(f => { const i = norm.indexOf(normHead(f.h)); S.map[f.k] = i; });
+  if (FIELDS.some(f => f.req && S.map[f.k] < 0)) renderMap(true); else { $('#piMap').hidden = true; await run(); }
+}
+function renderMap(missing){
+  const opts = sel => '<option value="-1">— not in the file —</option>' + S.head.map((h, i) => '<option value="' + i + '"' + (i === sel ? ' selected' : '') + '>' + esc(h || '(column ' + (i + 1) + ')') + '</option>').join('');
+  $('#piMap').innerHTML = '<h3>Match the columns</h3><p>' + (missing ? 'Some columns this page needs were not found by name in <b>' + esc(S.fileName) + '</b>. Pick the column that holds each one.' : 'The columns read from <b>' + esc(S.fileName) + '</b>. Change any that are wrong.') + ' Starred ones are needed.</p>'
+    + '<div class="pi-map-grid">' + FIELDS.map(f => '<label class="pi-field' + (f.req ? ' req' : '') + '"><span>' + esc(f.h) + '</span><select data-k="' + f.k + '">' + opts(S.map[f.k]) + '</select></label>').join('') + '</div>'
+    + '<button type="button" class="pi-btn primary" id="btnMapGo">Use these columns</button>';
+  $('#piMap').hidden = false;
+  $('#btnMapGo').addEventListener('click', async () => {
+    $('#piMap').querySelectorAll('select').forEach(s => { S.map[s.dataset.k] = +s.value; });
+    if (S.map.recordId < 0 || S.map.name < 0 || S.map.price < 0 || (S.map.contract < 0 && S.map.uncond < 0)) { toast('Record ID, Name, the price and a date column are needed', true); return; }
+    $('#piMap').hidden = true; await run();
+  });
+}
+
+/* ═══ registers (read with the user's own session; RLS decides) ═══════════════ */
+function loadRegisters(){
+  const sc = pageAll(() => sb.from('sold_check_properties').select('address,status,sold_date,property_type,purchase_price,purchase_date').order('id'))
+    .then(rows => {
+      const m = new Map();
+      rows.forEach(r => { const k = addrKey(r.address); if (k && !m.has(k)) m.set(k, { src: 'Sold Check', sold: r.status === 'sold' || !!r.sold_date, soldDate: r.sold_date || '',
+        type: typeFromLabel(r.property_type), typeRaw: r.property_type || '', price: num(r.purchase_price), date: r.purchase_date || null }); });
+      S.reg.sc = m; S.reg.scMsg = rows.length ? 'read, ' + rows.length + ' properties' : 'nothing readable with your sign-in';
+    }, e => { S.reg.sc = null; S.reg.scMsg = 'could not be read (' + (e.message || e) + ')'; });
+  const irr = pageAll(() => sb.from('irr_book').select('id,props:body->properties').order('id'))
+    .then(rows => {
+      const m = new Map(); let n = 0;
+      rows.forEach(b => (Array.isArray(b.props) ? b.props : []).forEach(p => { n++; const k = addrKey(p && p.name); if (!k || m.has(k)) return;
+        const t = String((p && p.ptype) || '').toUpperCase().charAt(0);
+        m.set(k, { src: 'IRR register', sold: !!p.soldDate, soldDate: p.soldDate || '', type: /^[HUD]$/.test(t) ? t : null, typeRaw: t === 'D' ? 'development site' : (TYPE_NAME[t] || ''),
+          price: num(p.purchasePrice), date: parseDate(p.purchaseDate) || null }); }));
+      S.reg.irr = m; S.reg.irrMsg = n ? 'read, ' + n + ' properties' : 'nothing readable with your sign-in';
+    }, e => { S.reg.irr = null; S.reg.irrMsg = 'could not be read (' + (e.message || e) + ')'; });
+  S.reg.ready = Promise.all([sc, irr]).then(renderMeta);
+}
+
+/* ═══ market data (forge_cl_suburbs: only the rows and json fields needed) ═══ */
+async function pageAll(build){
+  const rows = [];
+  for (let from = 0; ; from += 1000) { const { data, error } = await build().range(from, from + 999); if (error) throw error; rows.push(...(data || [])); if (!data || data.length < 1000) break; }
+  return rows;
+}
+const chunks = (a, n) => { const o = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n)); return o; };
+async function loadSuburbs(rows){
+  const need = {};
+  rows.forEach(r => { const a = r.addr; if (!a.state) return; const o = need[a.state] || (need[a.state] = { pcs: new Set(), names: new Set() });
+    if (a.postcode) { if (!S.forge.subPc.has(a.state + '|' + pcKey(a.postcode))) o.pcs.add(pcKey(a.postcode)); }
+    else if (a.suburb && !S.forge.subName.has(a.state + '|' + normSub(a.suburb))) o.names.add(a.suburb); });
+  for (const [st, o] of Object.entries(need)) {
+    for (const ch of chunks([...o.pcs], 40)) {
+      const got = await pageAll(() => sb.from('forge_cl_suburbs').select('name,name_key,postcode,lga').eq('level', 'suburb').eq('month', S.latest).eq('state', st).in('postcode', ch).order('name_key').order('ptype'));
+      ch.forEach(p => S.forge.subPc.set(st + '|' + p, new Map()));
+      got.forEach(x => S.forge.subPc.get(st + '|' + pcKey(x.postcode)).set(x.name_key, { name: x.name, postcode: x.postcode, lga: x.lga, state: st }));
+    }
+    for (const nm of o.names) {
+      const { data, error } = await sb.from('forge_cl_suburbs').select('name,name_key,postcode,lga').eq('level', 'suburb').eq('month', S.latest).eq('state', st).ilike('name', likeEsc(nm)).limit(40);
+      if (error) throw error;
+      const m = new Map(); (data || []).forEach(x => m.set(x.name_key, { name: x.name, postcode: x.postcode, lga: x.lga, state: st }));
+      S.forge.subName.set(st + '|' + normSub(nm), m);
+    }
+  }
+}
+async function loadSeries(rows){
+  const need = {};
+  rows.forEach(r => { if (!r.sub || !r.baseMonth || r.baseMonth < FIRST_MONTH || r.baseMonth >= S.latest) return;
+    const o = need[r.sub.state] || (need[r.sub.state] = { months: new Set([S.latest]), keys: new Set() });
+    o.months.add(r.baseMonth); if (r.sub.lga) o.keys.add(councilKey(r.sub.state, r.sub.lga)); });
+  const allMonths = new Set();
+  for (const [st, o] of Object.entries(need)) {
+    o.months.forEach(m => allMonths.add(m));
+    const words = new Set();
+    o.keys.forEach(k => { words.add(longestWord(k)); Object.keys(LGA_ALIAS).forEach(a => { if (LGA_ALIAS[a] === k) words.add(longestWord(a)); }); });
+    const months = [...o.months].sort();
+    for (const wc of chunks([...words].filter(Boolean), 12)) for (const mc of chunks(months, 60)) {
+      const got = await pageAll(() => sb.from('forge_cl_suburbs').select('month,ptype,name,med12:metrics->med12,sales12:metrics->sales12')
+        .eq('level', 'lga').eq('state', st).in('month', mc).or(wc.map(w => 'name.ilike.*' + w + '*').join(',')).order('month').order('name_key').order('ptype'));
+      got.forEach(x => { const k = councilKey(st, x.name); if (o.keys.has(k)) S.forge.lga.set(k + '|' + x.ptype + '|' + x.month, { name: x.name, med12: num(x.med12), sales12: num(x.sales12) }); });
+    }
+  }
+  const states = Object.keys(need);
+  if (states.length) for (const mc of chunks([...allMonths].sort(), 60)) {
+    const got = await pageAll(() => sb.from('forge_cl_suburbs').select('month,state,ptype,name,med12:metrics->med12')
+      .eq('level', 'capital').in('state', states).in('month', mc).order('month').order('state').order('ptype'));
+    got.forEach(x => S.forge.cap.set(x.state + '|' + x.ptype + '|' + x.month, { name: x.name, med12: num(x.med12) }));
+  }
+}
+
+/* ═══ one row ═══════════════════════════════════════════════════════════════ */
+function cell(r, k){ const i = S.map[k]; return i >= 0 ? r[i] : null; }
+function prepRow(raw, i){
+  const rec = { recordId: isBlank(cell(raw, 'recordId')) ? '' : String(cell(raw, 'recordId')).trim(), name: String(cell(raw, 'name') || '').trim(),
+    priceRaw: cell(raw, 'price'), contractRaw: cell(raw, 'contract'), uncondRaw: cell(raw, 'uncond'), manValRaw: cell(raw, 'manVal'), manDateRaw: cell(raw, 'manDate'),
+    curVal: parseMoney(cell(raw, 'curVal')), soldRaw: cell(raw, 'sold'), advisor: isBlank(cell(raw, 'advisor')) ? '' : String(cell(raw, 'advisor')).trim() };
+  const row = { i, rec, addr: parseAddress(rec.name), notes: [], flags: [] };
+  const price = parseMoney(rec.priceRaw), contract = parseDate(rec.contractRaw), uncond = parseDate(rec.uncondRaw);
+  const manVal = parseMoney(rec.manValRaw), manDate = parseDate(rec.manDateRaw);
+  row.price = price > 0 ? price : null; row.contract = contract || null; row.uncond = uncond || null;
+  row.soldDate = isBlank(rec.soldRaw) ? null : (parseDate(rec.soldRaw) || String(rec.soldRaw).trim());
+  /* the base: the purchase, or a manual appraisal dated after it */
+  const pDate = row.contract || row.uncond;
+  const pur = row.price && pDate ? { value: row.price, date: pDate, src: 'Purchase price', dateSrc: row.contract ? 'contract date' : 'unconditional date (no contract date)' } : null;
+  const app = manVal > 0 && manDate ? { value: manVal, date: manDate, src: 'Manual appraisal', dateSrc: 'appraisal date' } : null;
+  if (!row.price) row.flags.push(['noprice', price === undefined ? 'The purchase price "' + rec.priceRaw + '" could not be read' : 'No purchase price']);
+  if (!pDate) row.flags.push(['nodate', (contract === undefined || uncond === undefined) ? 'The purchase date could not be read' : 'No contract or unconditional date']);
+  if (contract === undefined && row.uncond) row.notes.push('The contract date "' + rec.contractRaw + '" could not be read, so the unconditional date was used.');
+  if (manVal > 0 && !manDate) row.notes.push('The manual appraisal (' + money(manVal) + ') has no readable date, so it was not used.');
+  if (app && pur && app.date <= pur.date) row.notes.push('The manual appraisal (' + money(app.value) + ', ' + app.date + ') is not after the purchase, so the purchase price is the base.');
+  row.base = app && (!pur || app.date > pur.date) ? app : pur;
+  if (row.base === app && app && !pur) row.notes.push('There is no usable purchase, so the manual appraisal is the base.');
+  row.baseMonth = row.base ? row.base.date.slice(0, 7) : null;
+  /* type: a register's type first, else the address */
+  const [t, why] = typeFromAddress(rec.name);
+  row.typeAuto = t; row.typeWhy = 'from the address: ' + why; row.typeSrc = 'address';
+  return row;
+}
+function matchSuburb(row){
+  const a = row.addr;
+  if (!a.state) { row.subWhy = 'The address has no state or postcode.'; return null; }
+  let cands = null;
+  if (a.postcode) cands = S.forge.subPc.get(a.state + '|' + pcKey(a.postcode));
+  else if (a.suburb) cands = S.forge.subName.get(a.state + '|' + normSub(a.suburb));
+  if (!cands || !cands.size) { row.subWhy = a.postcode ? 'Cotality has no suburb with postcode ' + a.postcode + ' in ' + a.state + '.' : 'The address has no postcode and no suburb Cotality knows in ' + a.state + '.'; return null; }
+  const list = [...cands.values()];
+  if (a.suburb) { const hit = list.filter(c => normSub(c.name) === normSub(a.suburb)); if (hit.length === 1) return hit[0]; if (hit.length > 1) { row.subWhy = 'Several suburbs called ' + a.suburb + ' in ' + a.state + ': add the postcode.'; return null; } }
+  if (a.postcode) {   /* no comma before the suburb: the longest Cotality suburb name the address ends with */
+    const tail = normSub(a.rest);
+    const hit = list.filter(c => tail.endsWith(normSub(c.name))).sort((x, y) => normSub(y.name).length - normSub(x.name).length)[0];
+    if (hit) return hit;
+  }
+  row.subWhy = 'No Cotality suburb called "' + (a.suburb || a.rest) + '" in ' + a.state + (a.postcode ? ' ' + a.postcode : '') + '.';
+  return null;
+}
+function checkRegisters(row){
+  const k = addrKey(row.rec.name), rec = row.rec;
+  row.reg = [];
+  [S.reg.irr, S.reg.sc].forEach(m => { const e = m && m.get(k); if (e) row.reg.push(e); });
+  row.reg.forEach(e => {
+    if (e.sold) row.flags.push(['regsold', 'Sold per the ' + e.src + (e.soldDate ? ' (' + e.soldDate + ')' : '') + (row.soldDate ? '' : ' — the export has no Sold Date')]);
+    if (e.price != null && row.price != null && Math.round(e.price) !== Math.round(row.price)) row.flags.push(['regmis', e.src + ' purchase price ' + money(e.price) + ' v export ' + money(row.price)]);
+    if (e.date && (row.contract || row.uncond) && [row.contract, row.uncond].filter(Boolean).every(d => dayDiff(d, e.date) > DATE_SLACK_DAYS))
+      row.flags.push(['regmis', e.src + ' purchase date ' + e.date + ' v export ' + (row.contract ? 'contract date ' + row.contract : 'unconditional date ' + row.uncond)]);
+  });
+  const typed = row.reg.find(e => e.type);
+  if (typed) { row.typeAuto = typed.type === 'D' ? 'U' : typed.type; row.typeSrc = 'register';
+    row.typeWhy = 'from the ' + typed.src + ' (' + (typed.typeRaw || TYPE_NAME[typed.type]) + ')' + (typed.type === 'D' ? ' — a development site is read on the unit series, the IRR Calculator’s rule' : ''); }
+}
+/* the council (or capital) median at a month; usable = has a median on enough sales */
+function councilAt(row, t, m){ const r = S.forge.lga.get(councilKey(row.sub.state, row.sub.lga) + '|' + t + '|' + m); return r || null; }
+const usable = r => !!(r && r.med12 > 0 && r.sales12 >= MIN_SALES);
+function compute(row){
+  const flags = row.flags.filter(f => ['noprice', 'nodate', 'regsold', 'regmis'].includes(f[0]));
+  const t = row.typeHand || row.typeAuto;
+  const res = { status: null, why: '', value: null, t, flags, series: null };
+  row.res = res;
+  if (row.typeHand) res.typeNote = 'set by hand on this page (not saved)';
+  else if (row.typeSrc === 'address') flags.push(['typeinf', 'House or unit inferred ' + row.typeWhy]);
+  if (row.soldDate) { flags.unshift(['sold', 'Sold ' + row.soldDate + ' (the export’s Sold Date)']); res.status = 'sold'; res.why = 'sold'; return res; }
+  if (!row.sub) flags.push(['nosuburb', row.subWhy || 'Suburb not matched']);
+  if (!row.base) { res.status = 'fail'; res.why = !row.price ? 'no purchase price' : 'no purchase date'; return res; }
+  const L = S.latest, bm = row.baseMonth;
+  if (bm >= L) { flags.push(['after', 'Base month ' + mLabel(bm) + ' is not before the latest market data (' + mLabel(L) + '): the value is the base']);
+    res.status = 'after'; res.why = (row.base.src === 'Purchase price' ? 'bought' : 'appraised') + ' after the latest market data'; res.value = row.base.value; return res; }
+  if (bm < FIRST_MONTH) { flags.push(['prehistory', 'No market data for the purchase month (' + mLabel(bm) + '; the Forge starts ' + mLabel(FIRST_MONTH) + ') — needs a manual appraisal']);
+    res.status = 'fail'; res.why = 'bought before July 2018, no manual appraisal'; return res; }
+  if (!row.sub) { res.status = 'fail'; res.why = 'suburb not matched'; return res; }
+  const cb = councilAt(row, t, bm), cl = councilAt(row, t, L);
+  res.council = { base: cb, latest: cl };
+  const anyLatest = ['H', 'U'].some(p => councilAt(row, p, L));
+  if (!row.sub.lga || !anyLatest) flags.push(['nocouncil', row.sub.lga ? 'Council "' + row.sub.lga + '" has no Cotality council row in ' + mLabel(L) : 'The suburb has no council in the Forge']);
+  let b, l;
+  if (usable(cb) && usable(cl)) { b = cb; l = cl; res.series = 'council'; }
+  else {
+    const why = [[cb, bm], [cl, L]].map(([r, m]) => !r ? 'no council row in ' + mLabel(m) : !(r.med12 > 0) ? 'no median in ' + mLabel(m) + (r.sales12 != null ? ' (' + r.sales12 + ' sales)' : '') : r.sales12 < MIN_SALES ? 'only ' + r.sales12 + ' sales in the 12 months to ' + mLabel(m) : '').filter(Boolean).join('; ');
+    const capB = S.forge.cap.get(row.sub.state + '|' + t + '|' + bm), capL = S.forge.cap.get(row.sub.state + '|' + t + '|' + L);
+    if (capB && capL && capB.med12 > 0 && capL.med12 > 0) { b = capB; l = capL; res.series = 'capital';
+      flags.push(['fallback', 'Thin council data (' + why + '): used the ' + capL.name + ' capital-city ' + TYPE_NAME[t].toLowerCase() + ' series']); }
+    else { res.status = 'fail'; res.why = 'no market series'; flags.push(['nocouncil', 'No usable council or capital-city series (' + why + ')']); return res; }
+  }
+  res.b = b; res.l = l;
+  res.ratio = l.med12 / b.med12;
+  res.raw = row.base.value * res.ratio;
+  res.value = round1000(res.raw);
+  res.change = res.ratio - 1;
+  res.months = Math.max(1, mIdx(L) - mIdx(bm));
+  res.pa = Math.pow(res.ratio, 12 / res.months) - 1;
+  if ((Math.abs(res.change) >= BIG_MOVE && Math.abs(res.pa) >= BIG_MOVE_PA) || res.change <= -BIG_FALL)
+    flags.push(['large', pct(res.change) + ' in ' + res.months + ' months (' + pct(res.pa) + ' a year)']);
+  res.status = 'indexed';
+  return res;
+}
+const needsDv = row => row.res.status === 'fail' || (row.res.status === 'indexed' && row.res.series === 'capital');
+const FLAG_CHIP = { sold: ['Sold', 'unk'], regsold: ['Register: sold', 'warn'], noprice: ['No price', 'bad'], nodate: ['No date', 'bad'], nosuburb: ['Suburb not matched', 'bad'],
+  nocouncil: ['Council not found', 'bad'], fallback: ['Capital fallback', 'warn'], after: ['After latest data', 'info'], prehistory: ['Before 2018-07', 'bad'],
+  large: ['Large move', 'warn'], typeinf: ['Type inferred', 'unk'], regmis: ['Register mismatch', 'warn'] };
+const REVIEW = f => f[0] !== 'typeinf';    /* "flagged" = any flag but an inferred type */
+const resultText = row => { const r = row.res; return r.status === 'indexed' ? 'Indexed' + (r.series === 'capital' ? ' (capital-city fallback)' : '')
+  : r.status === 'after' ? 'Kept at base value: ' + r.why : 'Not indexed: ' + r.why; };
+
+async function run(){
+  if (!S.latest) { showErr('The market data has not loaded, so nothing can be indexed. Reload the page.'); return; }
+  $('#piResults').hidden = true;
+  $('#piCount').textContent = '';
+  setMeta('Reading ' + S.body.length + ' rows…');
+  S.rows = S.body.map(prepRow).filter(r => r.rec.name || r.rec.recordId);
+  try {
+    await S.reg.ready;
+    await loadSuburbs(S.rows);
+    S.rows.forEach(r => { r.sub = matchSuburb(r); checkRegisters(r); });
+    await loadSeries(S.rows);
+  } catch (e) { showErr('The market data could not be read: ' + (e.message || e)); renderMeta(); return; }
+  S.rows.forEach(compute);
+  renderMeta();
+  $('#piResults').hidden = false;
+  renderAll();
+}
+
+/* ═══ render ═════════════════════════════════════════════════════════════════ */
+function setMeta(html){ $('#piMeta').innerHTML = html; }
+function renderMeta(){
+  setMeta('<span>Market data: <b>' + (S.latest ? esc(mLabel(S.latest)) : 'not loaded') + '</b> (Cotality Market Trends, council level, ' + esc(mLabel(FIRST_MONTH)) + ' on)</span>'
+    + '<span>Sold Check register: <b>' + esc(S.reg.scMsg) + '</b></span><span>IRR register: <b>' + esc(S.reg.irrMsg) + '</b></span>'
+    + (S.fileName && S.rows.length ? '<span>File: <b>' + esc(S.fileName) + '</b>, ' + S.rows.length + ' rows</span>' : ''));
+}
+function showErr(msg){ $('#piErr').textContent = msg; $('#piErr').hidden = !msg; }
+function renderAll(){ renderStats(); renderTable(); }
+function renderStats(){
+  const rs = S.rows, c = s => rs.filter(r => r.res.status === s).length;
+  const dv = rs.filter(needsDv).length, fl = rs.filter(r => r.res.flags.some(REVIEW)).length;
+  const tile = (n, label, cls) => '<div class="pi-stat' + (cls ? ' ' + cls : '') + '"><b>' + n + '</b><span>' + label + '</span></div>';
+  $('#piStats').innerHTML = tile(rs.length, 'Properties') + tile(c('indexed'), 'Indexed') + tile(c('after'), 'Kept at base') + tile(c('sold'), 'Sold')
+    + tile(c('fail'), 'Could not index') + tile(dv, 'Desktop valuation') + tile(fl, 'Flagged') + tile(esc(mLabel(S.latest)), 'As at market data', 'asat');
+  const why = {}; rs.filter(r => r.res.status !== 'indexed').forEach(r => { why[r.res.why] = (why[r.res.why] || 0) + 1; });
+  const cap = rs.filter(r => r.res.series === 'capital').length;
+  $('#piWhy').innerHTML = (Object.keys(why).length ? '<b>Not indexed:</b> ' + Object.entries(why).sort((a, b) => b[1] - a[1]).map(([k, n]) => esc(k) + ' ' + n).join(' · ') : '<b>Every row was indexed.</b>')
+    + (cap ? ' &nbsp;<b>Indexed on the capital-city fallback:</b> ' + cap : '') + ' &nbsp;Values are as at ' + esc(mLabel(S.latest)) + ' market data.';
+}
+function visible(){
+  const q = S.q.trim().toLowerCase();
+  return S.rows.filter(r => {
+    const s = r.res.status;
+    if (S.show === 'indexed' && s !== 'indexed') return false;
+    if (S.show === 'not' && s === 'indexed') return false;
+    if (S.show === 'dv' && !needsDv(r)) return false;
+    if (S.show === 'flagged' && !r.res.flags.some(REVIEW)) return false;
+    return !q || (r.rec.name + ' ' + r.rec.recordId + ' ' + (r.sub ? r.sub.name : '')).toLowerCase().includes(q);
+  });
+}
+function chips(row){
+  const seen = new Set();
+  return row.res.flags.filter(f => { if (seen.has(f[0])) return false; seen.add(f[0]); return true; })
+    .map(f => '<span class="chip ' + FLAG_CHIP[f[0]][1] + '" title="' + esc(f[1]) + '">' + esc(FLAG_CHIP[f[0]][0]) + '</span>').join('')
+    + (needsDv(row) ? '<span class="chip dv">Desktop valuation</span>' : '');
+}
+function rowHtml(r){
+  const x = r.res, a = r.addr;
+  const where = r.sub ? r.sub.name + ' ' + r.sub.state + ' ' + (a.postcode || '') : [a.suburb, a.state, a.postcode].filter(Boolean).join(' ');
+  const council = x.series === 'capital' ? (x.l ? x.l.name + ' (capital)' : '') : (r.sub && r.sub.lga ? r.sub.lga : '');
+  const val = x.status === 'indexed' || x.status === 'after' ? '<b>' + money(x.value) + '</b>' : '<span class="pi-dash">—</span>';
+  const ch = x.change == null ? '<span class="pi-dash">—</span>' : '<span class="' + (x.change >= 0 ? 'pi-pos' : 'pi-neg') + '">' + pct(x.change) + '</span>';
+  return '<tr data-i="' + r.i + '"><td class="addr">' + esc(r.rec.name || '(no address)') + '<span class="sub">' + esc(where) + (r.rec.recordId ? ' · ID ' + esc(r.rec.recordId) : '') + '</span></td>'
+    + '<td><button type="button" class="pi-type' + (r.typeHand ? ' hand' : '') + '" data-flip="' + r.i + '" title="Switch house / unit (' + esc(r.typeHand ? 'set by hand' : r.typeWhy) + ')">' + TYPE_NAME[x.t] + '</button></td>'
+    + '<td>' + (council ? esc(council) : '<span class="pi-dash">—</span>') + '</td>'
+    + '<td class="num">' + (r.base ? money(r.base.value) + '<span class="sub">' + esc(r.base.src === 'Manual appraisal' ? 'Appraisal' : 'Purchase') + ' · ' + esc(mLabel(r.baseMonth)) + '</span>' : '<span class="pi-dash">—</span>') + '</td>'
+    + '<td class="num">' + ch + '</td>'
+    + '<td class="num">' + val + '<span class="sub">' + esc(x.status === 'indexed' ? 'as at ' + mLabel(S.latest) : x.status === 'after' ? 'base kept' : x.why) + '</span></td>'
+    + '<td class="num">' + (r.rec.curVal > 0 ? money(r.rec.curVal) : '<span class="pi-dash">—</span>') + '</td>'
+    + '<td class="flags">' + chips(r) + '</td></tr>';
+}
+function renderTable(){
+  const list = visible();
+  $('#piCount').innerHTML = '<span><b>' + list.length + '</b> of ' + S.rows.length + ' rows shown. Click a row to see how its value was worked out.</span>';
+  $('#piWrap').innerHTML = list.length ? '<table class="pi"><thead><tr><th>Property</th><th>Type</th><th>Council</th><th class="num">Base</th><th class="num">Change</th><th class="num">Indexed value</th><th class="num">HubSpot now</th><th>Flags</th></tr></thead><tbody>'
+    + list.map(rowHtml).join('') + '</tbody></table>' : '<div class="pi-empty">No rows match.</div>';
+}
+
+/* ═══ explain ═══════════════════════════════════════════════════════════════ */
+function kv(rows){ return '<dl class="pi-kv">' + rows.filter(Boolean).map(([k, v]) => '<dt>' + esc(k) + '</dt><dd>' + (v == null || v === '' ? '<span class="pi-dash">—</span>' : v) + '</dd>').join('') + '</dl>'; }
+function sec(title, html){ return '<div class="pi-sec"><h4>' + esc(title) + '</h4>' + html + '</div>'; }
+function seriesRow(label, m, r, used){
+  return '<tr' + (used ? '' : ' class="off"') + '><td>' + esc(label) + '</td><td>' + esc(mLabel(m)) + '</td><td>' + (r ? esc(r.name) : '<span class="pi-dash">no row</span>') + '</td><td class="num">'
+    + (r && r.med12 > 0 ? money(r.med12) : '—') + '</td><td class="num">' + (r && r.sales12 != null ? r.sales12 : '—') + '</td></tr>';
+}
+function explain(i){
+  const row = S.rows.find(r => r.i === i); if (!row) return;
+  S.openI = i;
+  const x = row.res, L = S.latest, a = row.addr;
+  $('#drTitle').textContent = row.rec.name || '(no address)';
+  $('#drSub').textContent = (row.rec.recordId ? 'Record ID ' + row.rec.recordId : 'No record ID') + (row.rec.advisor ? ' · ' + row.rec.advisor : '');
+  let h = sec('Result', '<div class="pi-big">' + (x.value != null ? money(x.value) : '—') + '<small>' + esc(resultText(row)) + (x.value != null ? ' · as at ' + esc(mLabel(L)) + ' market data' : '') + '</small></div>');
+  h += sec('Base', row.base ? kv([['Base value', money(row.base.value)], ['Where from', esc(row.base.src) + ', ' + esc(row.base.dateSrc) + ' ' + esc(row.base.date)], ['Base month', esc(mLabel(row.baseMonth))]])
+    + (row.notes.length ? '<ul class="pi-flagl" style="margin-top:8px">' + row.notes.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul>' : '')
+    : '<div class="pi-calc">No base: ' + esc(!row.price ? 'the row has no usable purchase price' : 'the row has no usable contract or unconditional date') + ' and no dated manual appraisal.</div>');
+  const typeLine = TYPE_NAME[x.t] + ' — ' + (row.typeHand ? 'set by hand on this page (not saved)' : row.typeWhy) + ' <button type="button" class="pi-type" data-flip="' + row.i + '">Switch to ' + (x.t === 'H' ? 'unit' : 'house') + '</button>';
+  h += sec('Suburb and council', kv([['Address read as', esc([a.suburb || '(no comma before the suburb)', a.state, a.postcode].filter(Boolean).join(' ')) + (a.stateFrom === 'postcode' ? ' (state from the postcode)' : '')],
+    ['Cotality suburb', row.sub ? esc(row.sub.name + ' ' + row.sub.state + ' ' + (a.postcode || row.sub.postcode)) : '<span class="pi-neg">' + esc(row.subWhy || 'not matched') + '</span>'],
+    ['Council', row.sub ? esc(row.sub.lga || 'none recorded') + ' <span class="pi-dash">(the suburb’s council in ' + esc(mLabel(L)) + ')</span>' : ''],
+    ['Property type', typeLine]]));
+  if (x.council) {
+    let t = '<table class="pi-series"><thead><tr><th>Series</th><th>Month</th><th>Name that month</th><th class="num">12-month median</th><th class="num">Sales (12 mo)</th></tr></thead><tbody>'
+      + seriesRow('Council', row.baseMonth, x.council.base, x.series === 'council') + seriesRow('Council', L, x.council.latest, x.series === 'council');
+    if (x.series === 'capital') t += seriesRow('Capital city', row.baseMonth, x.b, true) + seriesRow('Capital city', L, x.l, true);
+    t += '</tbody></table>';
+    h += sec('Market series (' + TYPE_NAME[x.t].toLowerCase() + 's)', t + (x.series === 'capital' ? '<div class="pi-note" style="margin-top:6px">The council series was thin or missing (fewer than ' + MIN_SALES + ' sales or no median at one end), so the capital-city series was used.</div>' : ''));
+  }
+  if (x.status === 'indexed') h += sec('Working', '<div class="pi-calc">' + money(row.base.value) + ' × (' + money(x.l.med12) + ' ÷ ' + money(x.b.med12) + ')<br>= ' + money(row.base.value) + ' × ' + x.ratio.toFixed(4)
+    + ' = ' + money(x.raw) + '<br>rounded to the nearest $1,000 = <b>' + money(x.value) + '</b><br>Change ' + pct(x.change) + ' over ' + x.months + ' months (' + pct(x.pa) + ' a year)</div>');
+  else if (x.status === 'after') h += sec('Working', '<div class="pi-calc">The base month (' + esc(mLabel(row.baseMonth)) + ') is not before the latest market data (' + esc(mLabel(L)) + '), so there is no market move to apply: the value is the base, <b>' + money(x.value) + '</b>.</div>');
+  h += sec('Flags', x.flags.length || needsDv(row) ? '<ul class="pi-flagl">' + x.flags.map(f => '<li><b>' + esc(FLAG_CHIP[f[0]][0]) + ':</b> ' + esc(f[1]) + '</li>').join('')
+    + (needsDv(row) ? '<li><b>Needs a desktop valuation</b>' + (x.series === 'capital' ? ': indexed on the capital-city fallback' : ': no indexed value could be worked out') + '</li>' : '') + '</ul>' : '<div class="pi-dash">None.</div>');
+  h += sec('Registers', kv([['Sold Check', S.reg.sc ? (row.reg.find(e => e.src === 'Sold Check') ? regLine(row.reg.find(e => e.src === 'Sold Check')) : 'no match') : esc(S.reg.scMsg)],
+    ['IRR register', S.reg.irr ? (row.reg.find(e => e.src === 'IRR register') ? regLine(row.reg.find(e => e.src === 'IRR register')) : 'no match') : esc(S.reg.irrMsg)]]));
+  h += sec('From the export', kv([['Purchase price', row.price ? money(row.price) : esc(row.rec.priceRaw == null ? '' : String(row.rec.priceRaw))], ['Contract date', esc(row.contract || String(row.rec.contractRaw == null ? '' : row.rec.contractRaw))],
+    ['Unconditional date', esc(row.uncond || String(row.rec.uncondRaw == null ? '' : row.rec.uncondRaw))], ['Manual appraisal', esc([row.rec.manValRaw, row.rec.manDateRaw].filter(v => !isBlank(v)).join(' on '))],
+    ['HubSpot value now', row.rec.curVal > 0 ? money(row.rec.curVal) : ''], ['Sold date', esc(row.soldDate || '')]]));
+  $('#drBody').innerHTML = h;
+  showDrawer(true);
+}
+const regLine = e => esc([e.sold ? 'sold' + (e.soldDate ? ' ' + e.soldDate : '') : 'held', e.price != null ? money(e.price) : '', e.date || '', e.typeRaw].filter(Boolean).join(' · '));
+function showDrawer(on){
+  $('#dr').classList.toggle('on', on); $('#drScrim').classList.toggle('on', on);
+  $('#dr').setAttribute('aria-hidden', on ? 'false' : 'true');
+  if (!on) S.openI = null;
+}
+function flip(i){
+  const row = S.rows.find(r => r.i === i); if (!row) return;
+  const now = row.typeHand || row.typeAuto;
+  row.typeHand = now === 'H' ? 'U' : 'H';
+  if (row.typeHand === row.typeAuto) row.typeHand = null;
+  compute(row); renderAll();
+  if (S.openI === i) explain(i);
+  toast(row.rec.name + ': ' + TYPE_NAME[row.res.t].toLowerCase());
+}
+
+/* ═══ downloads ═════════════════════════════════════════════════════════════ */
+const CSV_COLS = ['Record ID', 'Name', 'Indexed Value', 'Result', 'Market Data As At', 'Base Value', 'Base Source', 'Base Date', 'Base Month', 'Property Type', 'Type Source',
+  'Council', 'Series Used', 'Median At Base Month', 'Median At Latest Month', 'Index Ratio', 'Change %', 'Previous HubSpot Value', 'Needs Desktop Valuation', 'Flags', 'Advisor'];
+function csvRow(r){
+  const x = r.res, idx = x.status === 'indexed';
+  return [r.rec.recordId, r.rec.name, x.value != null ? x.value : '', resultText(r), monthEnd(S.latest),
+    r.base ? r.base.value : '', r.base ? r.base.src : '', r.base ? r.base.date : '', r.baseMonth || '', TYPE_NAME[x.t],
+    r.typeHand ? 'set by hand' : r.typeSrc === 'register' ? r.typeWhy.replace(/^from the /, '') : 'inferred from the address',
+    r.sub ? r.sub.lga || '' : '', idx ? (x.series === 'capital' ? x.l.name + ' capital-city series (fallback)' : 'Council') : '',
+    idx ? x.b.med12 : '', idx ? x.l.med12 : '', idx ? +x.ratio.toFixed(6) : '', idx ? +(x.change * 100).toFixed(2) : '',
+    r.rec.curVal > 0 ? r.rec.curVal : '', needsDv(r) ? 'Yes' : 'No', x.flags.map(f => FLAG_CHIP[f[0]][0] + ': ' + f[1]).join('; '), r.rec.advisor];
+}
+function csvCell(v){
+  let s = v == null ? '' : String(v);
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s;     /* a spreadsheet must not run a cell as a formula */
+  return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function download(rows, stem){
+  if (!rows.length) { toast('No rows to download', true); return; }
+  const csv = '﻿' + [CSV_COLS].concat(rows.map(csvRow)).map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = stem + '-as-at-' + S.latest + '.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function clearAll(){
+  S.fileName = ''; S.head = []; S.body = []; S.rows = []; S.map = {};
+  $('#piResults').hidden = true; $('#piMap').hidden = true; $('#piWrap').innerHTML = ''; showDrawer(false); showErr(''); renderMeta();
+}
+
+let toastT = null;
+function toast(msg, bad){ const t = $('#piToast'); t.textContent = msg; t.classList.toggle('bad', !!bad); t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
+function wire(){
+  $('#btnPick').addEventListener('click', () => $('#piFile').click());
+  $('#piFile').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; if (f) readFile(f); });
+  const d = $('#piDrop');
+  ['dragenter', 'dragover'].forEach(ev => d.addEventListener(ev, e => { e.preventDefault(); d.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => d.addEventListener(ev, e => { e.preventDefault(); d.classList.remove('over'); }));
+  d.addEventListener('drop', e => { const f = e.dataTransfer.files && e.dataTransfer.files[0]; if (f) readFile(f); });
+  $('#fShow').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+    $('#fShow').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); S.show = b.dataset.f; renderTable(); });
+  let st = null; $('#fSearch').addEventListener('input', e => { clearTimeout(st); st = setTimeout(() => { S.q = e.target.value; renderTable(); }, 120); });
+  $('#piWrap').addEventListener('click', e => { const f = e.target.closest('[data-flip]'); if (f) { e.stopPropagation(); flip(+f.dataset.flip); return; }
+    const tr = e.target.closest('tr[data-i]'); if (tr) explain(+tr.dataset.i); });
+  $('#drBody').addEventListener('click', e => { const f = e.target.closest('[data-flip]'); if (f) flip(+f.dataset.flip); });
+  $('#btnCsv').addEventListener('click', () => download(S.rows, 'portfolio-indexation-hubspot'));
+  $('#btnDv').addEventListener('click', () => download(S.rows.filter(needsDv), 'portfolio-indexation-desktop-valuations'));
+  $('#btnCols').addEventListener('click', () => renderMap(false));
+  $('#btnClear').addEventListener('click', clearAll);
+  $('#drClose').addEventListener('click', () => showDrawer(false));
+  $('#drScrim').addEventListener('click', () => showDrawer(false));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#dr').classList.contains('on')) showDrawer(false); });
+}
+function fillRules(){
+  const v = { min: MIN_SALES, big: BIG_MOVE * 100, bigpa: BIG_MOVE_PA * 100, fall: BIG_FALL * 100, slack: DATE_SLACK_DAYS };
+  document.querySelectorAll('#piNote [data-k]').forEach(el => { el.textContent = v[el.dataset.k]; });
+}
+
+async function boot(){
+  fillRules(); wire();
+  let g = 0; while (!window.sb && g++ < 80) await new Promise(r => setTimeout(r, 100));
+  if (!window.sb) { setMeta(''); showErr('No database connection. Reload the page to try again.'); $('#btnPick').disabled = true; return; }
+  loadRegisters();
+  try {
+    const { data, error } = await sb.from('forge_cl_suburbs').select('month').eq('level', 'lga').order('month', { ascending: false }).limit(1);
+    if (error) throw error;
+    S.latest = data && data[0] ? data[0].month : null;
+    if (!S.latest) throw new Error('the Forge holds no council data');
+  } catch (e) { showErr('The market data could not be read: ' + (e.message || e)); $('#btnPick').disabled = true; }
+  renderMeta();
+}
+/* test hooks (pure functions only — no data) */
+window.PI_TEST = { parseAddress, addrKey, councilKey, typeFromAddress, parseDate, parseMoney };
+boot();
+</script>
+</body>
+</html>
