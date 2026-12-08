@@ -4599,6 +4599,9 @@
   <button class="pres-shape-pick" data-kind="triangleDown" type="button" title="Triangle (down) — e.g. callout pointer">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><polygon points="3 4 21 4 12 20"/></svg>
   </button>
+  <button class="pres-shape-pick" data-kind="triangleRight" type="button" title="Triangle (right) — e.g. a step arrow">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><polygon points="4 3 20 12 4 21"/></svg>
+  </button>
   <button class="pres-shape-pick" data-kind="parallelogram" type="button" title="Parallelogram — e.g. the brand slash (set the lean with Slant)">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="miter"><polygon points="13 3 20 3 11 21 4 21"/></svg>
   </button>
@@ -5050,6 +5053,25 @@
         <input type="range" id="pres-img-radius" min="0" max="100" step="1" value="0" aria-label="Image corner radius in px">
         <span class="pres-val-box"><input type="number" id="pres-img-radius-num" min="0" max="360" step="0.5" value="0" aria-label="Corner radius in px"><i>px</i></span>
       </div>
+    </div>
+  </div>
+
+  <!-- Live Property Clock only: show both clocks, or just Houses / Units. -->
+  <div class="pres-sec" id="pres-img-clock-sec" style="display:none">
+    <button class="pres-sec-head" type="button" aria-expanded="true" aria-controls="pres-img-sec-clock">
+      <span class="pres-cap">Clock</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+    </button>
+    <div class="pres-sec-body" id="pres-img-sec-clock">
+      <div class="pres-slider-row">
+        <span class="pres-inline-lab">Show</span>
+        <select id="pres-img-clock-view" aria-label="Which clock to show">
+          <option value="">Both clocks</option>
+          <option value="houses">Houses</option>
+          <option value="units">Units</option>
+        </select>
+      </div>
+      <p class="pres-hint">Stays live: shows the latest saved clock.</p>
     </div>
   </div>
 
@@ -11903,7 +11925,9 @@ function _psResolvePaint(v, role, entryId, gradAccum) {
    no-op when the overlay carries no crop. Used by all three image renderers
    (thumbnail / present / editor) so crop is consistent everywhere. */
 function _applyImageCrop(el, img, o) {
-  const cl = +o.cropFracL || 0, cr = +o.cropFracR || 0, ct = +o.cropFracT || 0, cb = +o.cropFracB || 0;
+  const cv = _clockViewCrop(o, img.naturalWidth, img.naturalHeight);
+  if (cv && !img.naturalWidth) img.addEventListener('load', () => _applyImageCrop(el, img, o), { once: true });
+  const cl = cv ? cv.l : (+o.cropFracL || 0), cr = cv ? cv.r : (+o.cropFracR || 0), ct = cv ? cv.t : (+o.cropFracT || 0), cb = cv ? cv.b : (+o.cropFracB || 0);
   if (!(cl || cr || ct || cb)) return;
   const vw = Math.max(0.02, 1 - cl - cr), vh = Math.max(0.02, 1 - ct - cb);
   el.style.overflow = 'hidden';
@@ -11915,6 +11939,28 @@ function _applyImageCrop(el, img, o) {
   img.style.objectFit = 'fill';
   img.style.maxWidth = 'none';
   img.style.maxHeight = 'none';
+}
+
+/* One clock of the live National Property Clock picture (o.clockImage with
+   o.clockView 'houses' | 'units'; unset = the whole picture, both clocks).
+   The Clock tool's capture always puts Houses on the left half and Units on
+   the right, dials and market names inside these fractions of the picture.
+   The region is trimmed about its centre to the box's shape (never widened,
+   so the other clock never shows), then drawn like a crop. nw/nh = the
+   picture's pixel size; before it loads, the capture's own 5100 x 2901. */
+const CLOCK_VIEW_REGIONS = {
+  houses: { l: 0.005, r: 0.5,   t: 0.18, b: 0.115 },
+  units:  { l: 0.5,   r: 0.005, t: 0.18, b: 0.115 },
+};
+function _clockViewCrop(o, nw, nh) {
+  const R = o && o.clockImage && CLOCK_VIEW_REGIONS[o.clockView];
+  if (!R) return null;
+  nw = nw || 5100; nh = nh || 2901;
+  let l = R.l, r = R.r, t = R.t, b = R.b;
+  const rw = (1 - l - r) * nw, rh = (1 - t - b) * nh, box = (+o.w || 1) / (+o.h || 1);
+  if (rw / rh > box) { const cut = (1 - (rh * box) / rw) * (1 - l - r) / 2; l += cut; r += cut; }
+  else { const cut = (1 - rw / (rh * box)) * (1 - t - b) / 2; t += cut; b += cut; }
+  return { l: l, r: r, t: t, b: b };
 }
 
 /* Rounded image corners (o.radius, px of the 1280-wide slide; 0 / unset =
@@ -11989,6 +12035,9 @@ function shapeSVG(o) {
     body = '<polygon points="' + starPoints(w, h) + '" ' + baseAttrs + ' stroke-linejoin="round"/>';
   } else if (o.kind === 'heart') {
     body = '<path d="' + heartPath(w, h) + '" ' + baseAttrs + ' stroke-linejoin="round"/>';
+  } else if (o.kind === 'triangleRight') {
+    /* Isoceles triangle pointing right (e.g. a step arrow between cards). */
+    body = '<polygon points="0,0 ' + w + ',' + (h / 2) + ' 0,' + h + '" ' + baseAttrs + ' stroke-linejoin="round"/>';
   } else if (o.kind === 'triangle' || o.kind === 'triangleDown') {
     /* Isoceles triangle filling the box; 'triangleDown' points down —
        e.g. a callout/tooltip pointer under a label box. */
@@ -14215,6 +14264,8 @@ const imgRadiusRange  = document.getElementById('pres-img-radius');
 const imgRadiusNum    = document.getElementById('pres-img-radius-num');
 const imgW            = document.getElementById('pres-img-w');
 const imgH            = document.getElementById('pres-img-h');
+const imgClockSec     = document.getElementById('pres-img-clock-sec');
+const imgClockView    = document.getElementById('pres-img-clock-view');
 
 function syncImagePanel() {
   const o = getSelectedOverlay();
@@ -14237,6 +14288,8 @@ function syncImagePanel() {
      updates so the proportional feedback shows. */
   if (imgW && document.activeElement !== imgW) imgW.value = String(Math.round(o.w));
   if (imgH && document.activeElement !== imgH) imgH.value = String(Math.round(o.h));
+  if (imgClockSec) imgClockSec.style.display = o.clockImage ? '' : 'none';
+  if (imgClockView && o.clockImage) imgClockView.value = CLOCK_VIEW_REGIONS[o.clockView] ? o.clockView : '';
 }
 
 function _imgCommitSelected(mut, persist) {
@@ -14259,6 +14312,12 @@ if (imgOpacityRange && imgOpacityNum) {
   imgOpacityNum.addEventListener('input',    () => applyOpacity(imgOpacityNum.value, false));
   imgOpacityNum.addEventListener('change',   () => applyOpacity(imgOpacityNum.value, true));
 }
+/* Live clock: which clock it shows ('' = both; the key is removed). */
+if (imgClockView) imgClockView.addEventListener('change', () => {
+  const v = imgClockView.value;
+  _imgCommitSelected(o => { if (!o.clockImage) return; if (CLOCK_VIEW_REGIONS[v]) o.clockView = v; else delete o.clockView; }, true);
+  pushHistory();
+});
 /* Corner radius — same live/commit pattern as opacity; 0 removes the key. */
 if (imgRadiusRange && imgRadiusNum) {
   const applyRadius = (raw, persist) => {
@@ -22895,7 +22954,8 @@ async function _pxImage(o) {
     const im = await _pxLoadImg(objUrl);
     if (!im || !im.naturalWidth) return null;
     const nw = im.naturalWidth, nh = im.naturalHeight;
-    const cl = +o.cropFracL || 0, cr = +o.cropFracR || 0, ct = +o.cropFracT || 0, cb = +o.cropFracB || 0;
+    const cvw = _clockViewCrop(o, nw, nh);
+    const cl = cvw ? cvw.l : (+o.cropFracL || 0), cr = cvw ? cvw.r : (+o.cropFracR || 0), ct = cvw ? cvw.t : (+o.cropFracT || 0), cb = cvw ? cvw.b : (+o.cropFracB || 0);
     const crop = !!(cl || cr || ct || cb);
     const rad = (Number.isFinite(+o.radius) && +o.radius > 0) ? +o.radius : 0;
     const fit = o.clockImage ? 'contain' : (o.objectFit || 'contain');
@@ -23037,6 +23097,10 @@ function _pxAddShape(slide, o, sidIdx) {
     case 'heart': prst = 'heart'; break;
     case 'triangle': prst = 'triangle'; break;
     case 'triangleDown': prst = 'triangle'; opts.flipV = true; break;
+    case 'triangleRight':   /* PowerPoint's triangle turned a quarter clockwise: the unturned box is h wide, w tall */
+      prst = 'triangle'; opts.rotate = 90;
+      opts.x = _pxIn(o.x + (w - h) / 2); opts.y = _pxIn(o.y + (h - w) / 2); opts.w = _pxIn(h); opts.h = _pxIn(w);
+      break;
     case 'parallelogram': {
       /* the builder leans by slant x WIDTH; PowerPoint's adj is a fraction of the
          SHORT side. rectRadius is what PptxGenJS writes as the preset's "adj"
