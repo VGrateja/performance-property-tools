@@ -43,7 +43,11 @@ nearest $1,000. It is worked out again from the base on every run, with no chain
 
 ### Which council, and the renames
 
-The council is the suburb's council (`lga` on the suburb row) in the latest month. Its series in any month is the council row
+The council is the export's own `LGA` cell when the row has one and Cotality lists a council of that name in the row's state
+(checked against every council row of the latest month). Otherwise it is the suburb's council (`lga` on the suburb row) in the
+latest month. An `LGA` cell that Cotality does not list falls back to the suburb's council and is flagged "Check council"; so is
+a row where the two disagree, and there the export's council is the one used. An address with no state or postcode takes its
+state from the `LGA` cell when only one state has a council of that name. The council's series in any month is the council row
 of that month, same state and type, whose name normalises to the same key:
 
 - `canonLga()` is the repo rule from `build-cl-start-medians.mjs` and `data-extractor.html`. It drops "(C)" / "(DC)" / "(R)",
@@ -83,36 +87,44 @@ desktop-valuation list.
 | Sold | the export's `Sold Date` is filled: not indexed |
 | Register: sold | the Sold Check or IRR register says sold, but the export does not (still indexed, to be checked) |
 | No price / No date | no readable purchase price / no contract or unconditional date |
-| Suburb not matched | no Cotality suburb by that name in that postcode (or by name in that state when there is no postcode) |
+| Suburb not matched | no Cotality suburb by that name in that postcode (or by name in that state when there is no postcode), and no usable `LGA` cell either |
+| Check council | the export's `LGA` differs from the suburb's council, or is not a council Cotality lists in that state |
+| No house/unit type | the export has a `Property Type` column and this row's cell is blank or not a house or unit: not indexed until the type is set on the page |
+| Same address twice | the same number, street and suburb is on another row of the export |
 | Council not found | the suburb's council has no council row in the latest month, or neither council nor capital series is usable |
 | Capital fallback | thin or missing council data; the capital-city series was used |
 | After latest data | the base month is not before the latest month; the value is the base |
 | Before 2018-07 | no market data for the base month |
-| Large move | change of ±20% or more at ±15% a year or faster, or any fall of 10% or more |
-| Type inferred | house or unit came from the address, not from a register |
+| Large move | change of ±20% or more at ±25% a year or faster, or any fall of 5% or more |
+| Type inferred | house or unit came from the address, not from the export's `Property Type` column or a register |
 | Register mismatch | register purchase price differs (to the dollar), or its purchase date is more than 90 days from both export dates |
 
 **Needs a desktop valuation** = every row that could not be indexed (sold rows aside) plus every row indexed on the capital-city
-fallback. Large moves, inferred types and register differences are review flags, not valuation triggers. "Flagged" in the summary
+fallback. Large moves, inferred types, repeated addresses, council differences and register differences are review flags, not
+valuation triggers. "Flagged" in the summary
 counts rows with any flag except "Type inferred".
 
 ### House or unit
 
-There is no type column in the export. The order of preference:
+The order of preference:
 
-1. A matched register's type: IRR `ptype` H/U/D, or Sold Check `property_type` mapped by the IRR Calculator's `ptypeFromLabel`.
+1. The export's `Property Type` column, when it has one: "H" / "U", or a word the IRR Calculator's `ptypeFromLabel` reads as a
+   house or a unit. With that column present, a row whose cell is blank or anything else (commercial, industrial, acreage, a
+   development site) is **not indexed**: the residential series does not fit it, so it goes on the desktop-valuation list. A row
+   kept at its base (appraised or bought after the latest month) needs no type and is unaffected.
+2. A matched register's type: IRR `ptype` H/U/D, or Sold Check `property_type` mapped by the IRR Calculator's `ptypeFromLabel`.
    A development site is read on the unit series, which is the IRR Calculator's rule.
-2. Otherwise the address, by the IRR Calculator's `ptypeFromName`: "12/34 …", "U12, …", or a Unit / Apt / Apartment / Flat /
+3. Otherwise the address, by the IRR Calculator's `ptypeFromName`: "12/34 …", "U12, …", or a Unit / Apt / Apartment / Flat /
    Villa / Townhouse prefix means unit; anything else means house.
 
-The user can flip any row in the page. The flip is not saved.
+The user can flip any row in the page, and set a type on a row that has none (not set → house → unit → not set). Neither is saved.
 
 ## Input
 
 HubSpot export, CSV or XLSX (first sheet, SheetJS 0.18.5 from the CDN, as in Sold Check). Columns are matched by header name.
 The ones used are `Record ID`, `Name` (the address), `Actual Purchase / Sale Price $`, `Contract Date`, `Unconditional Date`,
-`Current Appraisal Value (Manual)`, `Appraisal Date (Manual)`, `Current Appraisal Value` (shown as "HubSpot now"), `Sold Date`
-and `Advisor`. If a needed column is not found, a mapping step lets the user pick it. The client account, rent and variance
+`Current Appraisal Value (Manual)`, `Appraisal Date (Manual)`, `LGA`, `Property Type`, `Current Appraisal Value` (shown as
+"HubSpot now"), `Sold Date` and `Advisor`. Only the first four are required; `LGA` and `Property Type` are used when present. If a needed column is not found, a mapping step lets the user pick it. The client account, rent and variance
 columns are not read.
 
 Addresses are read as `<street>, <Suburb>, <STATE or state name>, <postcode>` in any of its forms: "WA 6169", "Victoria",
@@ -135,14 +147,15 @@ postcodes and punctuation dropped.
 
 The uploaded file lives in the tab's memory only. Nothing from it is saved to Supabase, localStorage, sessionStorage, telemetry
 or logs, and a reload clears it. The page writes nothing to the database. Its only filters are postcodes, or a suburb name when
-an address has no postcode, used to read market data. QA asserts all of this: storage writes, console and every query were
+an address has no postcode, used to read market data. The council list for the `LGA` column is read whole (by level and month),
+so no council name from the file is sent. QA asserts all of this: storage writes, console and every query were
 checked for file content.
 
 ## Output
 
 - **Download CSV for HubSpot** (`portfolio-indexation-hubspot-as-at-YYYY-MM.csv`, every row). Columns: `Record ID`, `Name`,
   `Indexed Value` (blank when not indexed), `Result`, `Market Data As At`, `Base Value`, `Base Source`, `Base Date`,
-  `Base Month`, `Property Type`, `Type Source`, `Council`, `Series Used`, `Median At Base Month`, `Median At Latest Month`,
+  `Base Month`, `Property Type`, `Type Source`, `Council`, `Council Source`, `Series Used`, `Median At Base Month`, `Median At Latest Month`,
   `Index Ratio`, `Change %`, `Previous HubSpot Value`, `Needs Desktop Valuation`, `Flags`, `Advisor`. Dates are ISO. The file
   is UTF-8 with a BOM, and text cells starting with `= + - @` are prefixed with `'`.
 - **Download desktop valuations**: the same columns, only the rows that need one.
@@ -151,6 +164,7 @@ checked for file content.
 
 - A read of `forge_cl_suburbs` with the same narrow queries:
   - suburb rows at the latest month by state + postcode list (or name);
+  - council names and states at the latest month (only when the export has an `LGA` column);
   - council rows by state + month list + `name ilike` on the council's longest word, with only `metrics->med12` and
     `metrics->sales12` selected, normalised locally;
   - capital rows by state + month list.
@@ -160,7 +174,7 @@ checked for file content.
 - `canonLga` + `LGA_ALIAS` kept identical to the hub copies (data-extractor, build scripts). `ptypeFromName` / `ptypeFromLabel`
   kept identical to the IRR Calculator.
 - In-browser file parsing (CSV + XLSX) with no upload, no storage and no logging of rows.
-- The constants: `MIN_SALES = 20`, `BIG_MOVE = 0.20`, `BIG_MOVE_PA = 0.15`, `BIG_FALL = 0.10`, `DATE_SLACK_DAYS = 90`,
+- The constants: `MIN_SALES = 20`, `BIG_MOVE = 0.20`, `BIG_MOVE_PA = 0.25`, `BIG_FALL = 0.05`, `DATE_SLACK_DAYS = 90`,
   `FIRST_MONTH = '2018-07'`.
 - A registry entry in the Vault (Advisory) section; access by group tick.
 
@@ -170,9 +184,13 @@ checked for file content.
 - `page-check.mjs` drives the real page headlessly with a stand-in `window.sb` over the fixture and synthetic registers. It
   covers upload (CSV, then XLSX with a renamed column through the mapping step), the table, the explain drawer, a type flip,
   filters, both downloads, an unreadable register, privacy assertions, reload, screenshots (dark and light, 1440 and 400 wide)
-  and page errors.
+  and page errors. A third run uploads an export with `LGA` and `Property Type` columns: council from the column, state from
+  the council, a misspelt and a disagreeing `LGA`, a blank and a non-residential type, setting a type by hand, repeated addresses.
 - `check-numbers.mjs` is the independent calculation, straight from the database. It resolves the council another way (the
   suburb row's own council each month), shares no code with the page, and compares every synthetic row with the page's CSV.
+- `real-fixture.mjs` + `real-run.mjs` run the real page on a real export held on the machine, with market data for every
+  state, and print totals only (no row, address, record ID or single value); the client registers are not read. The run ends
+  with an independent recalculation of every row from the export's own columns.
 
 ## Changelog
 
@@ -180,3 +198,10 @@ checked for file content.
   card + search entry + registry key `portfolio-indexation` (Van ticks it into groups). QA on synthetic rows only: 28 page checks
   pass, and the independent check matches 24/24. Among them: a Darwin house bought Jan 2026 gets +12.7% to Aug 2026, and a
   Palmerston base in "Palmerston (C)" Mar 2020 is matched to "Palmerston" in Aug 2026.
+- 2026-12-08 — adjusted after the first real list was run through it. The list carries its own `LGA` and `Property Type`
+  columns, about one address in twenty has no commas or no postcode, and some rows are not houses or units at all. So: the
+  council now comes from the `LGA` column first; the type from the `Property Type` column first, and a row with no house/unit
+  type there is no longer indexed on a residential series; a repeated address is flagged; "Large move" moved from 15% to 25% a
+  year (it had flagged most rows in a rising market) and falls are flagged from 5%; the CSV gained `Council Source`. QA: 53
+  page checks pass, the independent check matches 37/37, and on the real list an independent recalculation gave the page's
+  answer on every row.

@@ -219,11 +219,12 @@ table.pi td.flags{min-width:200px}
   <div class="pi-note" id="piNote">
     <b>How a value is worked out.</b> Indexed value = base value × (council's 12-month median sale price in the latest month ÷ the same council's median in the base month), house or unit, rounded once to the nearest $1,000. It is worked out again from the base every run; nothing is chained from last month's figure.
     <b>Base</b> = the purchase price at the contract-date month (the unconditional date when there is no contract date), unless the row has a manual appraisal value and date after the purchase, then that appraisal at its month.
-    <b>Council</b> = the suburb's council in the latest month (matched by suburb name and postcode), read in the base month under whatever name Cotality used then ("Darwin (C)" and "Darwin" are one council).
+    <b>Council</b> = the export's LGA column when the row has one that Cotality lists; otherwise the suburb's council in the latest month (matched by suburb name and postcode). It is read in the base month under whatever name Cotality used then ("Darwin (C)" and "Darwin" are one council). When the two disagree the export's council is used and the row is flagged.
+    <b>House or unit</b> = the export's Property Type column when it has one. A row left blank there, or holding anything but a house or unit, is not indexed until you set its type on this page: the residential series does not fit a warehouse, a shop or acreage. Without that column the type comes from a register, else from the address, and is flagged as inferred.
     <b>Thin data</b>: when the council has no median at either month, or fewer than <span data-k="min">20</span> sales in the 12 months behind it, the state's capital-city series is used instead and the row is flagged (Cotality publishes no rest-of-state series).
     <b>Large move</b>: a change of <span data-k="big">20</span>% or more either way at <span data-k="bigpa">15</span>% a year or faster, or any fall of <span data-k="fall">10</span>% or more, is flagged for review.
-    <b>Not indexed</b>: sold (the export's Sold Date); no purchase price or date; suburb not matched; bought before July 2018, where the Forge has no council history (a manual appraisal is needed); bought in or after the latest market month, which keeps the purchase price.
-    <b>Needs a desktop valuation</b> = every row that could not be indexed (sold rows aside) plus every row indexed on the capital-city fallback. Large moves, inferred types and register differences are flagged for a look, not sent for valuation.
+    <b>Not indexed</b>: sold (the export's Sold Date); no purchase price or date; suburb not matched and no council in the export; no house or unit type; bought before July 2018, where the Forge has no council history (a manual appraisal is needed); bought in or after the latest market month, which keeps the purchase price.
+    <b>Needs a desktop valuation</b> = every row that could not be indexed (sold rows aside) plus every row indexed on the capital-city fallback. Large moves, inferred types, an address that appears on two rows, council differences and register differences are flagged for a look, not sent for valuation.
     <b>Registers</b>: each address is checked against the Sold Check register and the IRR register, read with your own sign-in. Purchase prices are compared to the dollar; dates differ when the register's date is more than <span data-k="slack">90</span> days from both the contract and the unconditional date.
   </div>
 </div>
@@ -255,14 +256,16 @@ const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov
 /* ═══ the rules (stated on the page in #piNote) ═════════════════════════════ */
 const FIRST_MONTH = '2018-07';   /* the Forge's first month of council data */
 const MIN_SALES = 20;            /* fewer sales behind a council's 12-month median = thin: the repo's rule (build-cl-region-history) */
-const BIG_MOVE = 0.20, BIG_MOVE_PA = 0.15, BIG_FALL = 0.10;
+/* Tuned on the first real export (2026-12): in a rising market 15% a year flagged most rows, so the flag
+   told nobody anything; 25% a year marks only the outliers. A fall is rare, so it is flagged from 5%. */
+const BIG_MOVE = 0.20, BIG_MOVE_PA = 0.25, BIG_FALL = 0.05;
 const DATE_SLACK_DAYS = 90;      /* a register date this far from both export dates is a different date */
 
 /* Everything about the upload lives here, in memory only. Never write any of it to storage. */
 const S = {
   latest: null, fileName: '', head: [], body: [], map: {}, rows: [], show: 'all', q: '', openI: null,
   reg: { sc: null, irr: null, scMsg: 'reading…', irrMsg: 'reading…', ready: null },
-  forge: { subPc: new Map(), subName: new Map(), lga: new Map(), cap: new Map() },
+  forge: { subPc: new Map(), subName: new Map(), lga: new Map(), cap: new Map(), cn: null },
 };
 
 /* ═══ pure helpers ═══════════════════════════════════════════════════════════
@@ -356,6 +359,7 @@ const longestWord = k => k.split('|')[1].split(' ').sort((a, b) => b.length - a.
 /* ═══ addresses ═════════════════════════════════════════════════════════════ */
 const STATES = { 'NSW':'NSW', 'NEW SOUTH WALES':'NSW', 'VIC':'VIC', 'VICTORIA':'VIC', 'QLD':'QLD', 'QUEENSLAND':'QLD', 'SA':'SA', 'SOUTH AUSTRALIA':'SA',
   'WA':'WA', 'WESTERN AUSTRALIA':'WA', 'TAS':'TAS', 'TASMANIA':'TAS', 'NT':'NT', 'NORTHERN TERRITORY':'NT', 'ACT':'ACT', 'AUSTRALIAN CAPITAL TERRITORY':'ACT' };
+const STATE_CODES = [...new Set(Object.values(STATES))];
 const STATE_END = /[\s,]+(new south wales|victoria|queensland|south australia|western australia|tasmania|northern territory|australian capital territory|nsw|vic|qld|sa|wa|tas|nt|act)\.?$/i;
 function stateOfPostcode(pc){
   const n = +pc; if (!pc || !isFinite(n)) return null;
@@ -401,7 +405,16 @@ function typeFromLabel(raw){
   if (/\b(house|detached|semi|terrace|duplex|villa\s*home|fronter|cottage|dwelling)\b/i.test(s)) return 'H';
   return null;
 }
+/* The export's own Property Type cell ("H", "U", or a word) -> 'H' | 'U' | null. Anything else is not a house or unit. */
+function typeFromFile(raw){
+  const s = String(raw || '').trim();
+  if (/^h$/i.test(s)) return 'H';
+  if (/^u$/i.test(s)) return 'U';
+  const t = typeFromLabel(s);
+  return t === 'H' || t === 'U' ? t : null;
+}
 const TYPE_NAME = { H: 'House', U: 'Unit' };
+const typeLabel = row => row.noType && !row.typeHand ? 'Not set' : TYPE_NAME[row.res.t];
 
 /* A loose key for finding the same property in the registers: unit/number,
    street name and suburb; street types, states, postcodes and punctuation dropped. */
@@ -424,6 +437,8 @@ const FIELDS = [
   { k: 'uncond', h: 'Unconditional Date' },
   { k: 'manVal', h: 'Current Appraisal Value (Manual)' },
   { k: 'manDate', h: 'Appraisal Date (Manual)' },
+  { k: 'lga', h: 'LGA' },
+  { k: 'ptype', h: 'Property Type' },
   { k: 'curVal', h: 'Current Appraisal Value' },
   { k: 'sold', h: 'Sold Date' },
   { k: 'advisor', h: 'Advisor' },
@@ -512,11 +527,34 @@ async function loadSuburbs(rows){
     }
   }
 }
+/* every council Cotality lists in the latest month: only read when the export has an LGA column */
+async function loadCouncils(){
+  if (S.forge.cn) return;
+  const got = await pageAll(() => sb.from('forge_cl_suburbs').select('name,state').eq('level', 'lga').eq('month', S.latest).order('state').order('name_key').order('ptype'));
+  S.forge.cn = new Set(got.map(x => councilKey(x.state, x.name)));
+}
+/* The council a row is indexed on: the export's LGA cell when Cotality lists that council, else the
+   matched suburb's council. An address with no state takes it from the council when only one state has it. */
+function pickCouncil(row){
+  const sub = row.sub, raw = row.rec.lga;
+  row.cn = sub ? { state: sub.state, name: sub.lga || '', src: 'suburb' } : null;
+  if (!raw || !S.forge.cn) return;
+  let st = row.addr.state;
+  if (!st) {
+    const hit = STATE_CODES.filter(s => S.forge.cn.has(councilKey(s, raw)));
+    if (hit.length !== 1) { if (hit.length) row.subWhy = 'The address has no state or postcode, and ' + hit.join(' and ') + ' each have a council called "' + raw + '".'; return; }
+    st = hit[0];
+  }
+  const k = councilKey(st, raw);
+  if (!S.forge.cn.has(k)) { row.flags.push(['lgadiff', 'The export’s LGA "' + raw + '" is not a council Cotality lists in ' + st + (row.cn ? ': the suburb’s council (' + (row.cn.name || 'none') + ') was used' : '')]); return; }
+  if (sub && sub.lga && councilKey(sub.state, sub.lga) !== k) row.flags.push(['lgadiff', 'The export’s LGA is "' + raw + '", but Cotality puts ' + sub.name + ' in "' + sub.lga + '": the export’s council was used']);
+  row.cn = { state: st, name: raw, src: 'file' };
+}
 async function loadSeries(rows){
   const need = {};
-  rows.forEach(r => { if (!r.sub || !r.baseMonth || r.baseMonth < FIRST_MONTH || r.baseMonth >= S.latest) return;
-    const o = need[r.sub.state] || (need[r.sub.state] = { months: new Set([S.latest]), keys: new Set() });
-    o.months.add(r.baseMonth); if (r.sub.lga) o.keys.add(councilKey(r.sub.state, r.sub.lga)); });
+  rows.forEach(r => { if (!r.cn || !r.baseMonth || r.baseMonth < FIRST_MONTH || r.baseMonth >= S.latest) return;
+    const o = need[r.cn.state] || (need[r.cn.state] = { months: new Set([S.latest]), keys: new Set() });
+    o.months.add(r.baseMonth); if (r.cn.name) o.keys.add(councilKey(r.cn.state, r.cn.name)); });
   const allMonths = new Set();
   for (const [st, o] of Object.entries(need)) {
     o.months.forEach(m => allMonths.add(m));
@@ -542,7 +580,8 @@ function cell(r, k){ const i = S.map[k]; return i >= 0 ? r[i] : null; }
 function prepRow(raw, i){
   const rec = { recordId: isBlank(cell(raw, 'recordId')) ? '' : String(cell(raw, 'recordId')).trim(), name: String(cell(raw, 'name') || '').trim(),
     priceRaw: cell(raw, 'price'), contractRaw: cell(raw, 'contract'), uncondRaw: cell(raw, 'uncond'), manValRaw: cell(raw, 'manVal'), manDateRaw: cell(raw, 'manDate'),
-    curVal: parseMoney(cell(raw, 'curVal')), soldRaw: cell(raw, 'sold'), advisor: isBlank(cell(raw, 'advisor')) ? '' : String(cell(raw, 'advisor')).trim() };
+    curVal: parseMoney(cell(raw, 'curVal')), soldRaw: cell(raw, 'sold'), advisor: isBlank(cell(raw, 'advisor')) ? '' : String(cell(raw, 'advisor')).trim(),
+    lga: isBlank(cell(raw, 'lga')) ? '' : String(cell(raw, 'lga')).trim(), ptype: isBlank(cell(raw, 'ptype')) ? '' : String(cell(raw, 'ptype')).trim() };
   const row = { i, rec, addr: parseAddress(rec.name), notes: [], flags: [] };
   const price = parseMoney(rec.priceRaw), contract = parseDate(rec.contractRaw), uncond = parseDate(rec.uncondRaw);
   const manVal = parseMoney(rec.manValRaw), manDate = parseDate(rec.manDateRaw);
@@ -560,9 +599,15 @@ function prepRow(raw, i){
   row.base = app && (!pur || app.date > pur.date) ? app : pur;
   if (row.base === app && app && !pur) row.notes.push('There is no usable purchase, so the manual appraisal is the base.');
   row.baseMonth = row.base ? row.base.date.slice(0, 7) : null;
-  /* type: a register's type first, else the address */
+  /* type: the export's Property Type column when it has one, else a register's type, else the address.
+     With that column, a cell that is not a house or unit means the residential series is not applied. */
   const [t, why] = typeFromAddress(rec.name);
   row.typeAuto = t; row.typeWhy = 'from the address: ' + why; row.typeSrc = 'address';
+  if (S.map.ptype >= 0) {
+    const ft = typeFromFile(rec.ptype);
+    if (ft) { row.typeAuto = ft; row.typeSrc = 'file'; row.typeWhy = 'from the export’s Property Type column (' + rec.ptype + ')'; }
+    else { row.noType = true; row.typeWhy = rec.ptype ? 'the export’s Property Type is "' + rec.ptype + '", not a house or unit' : 'the export’s Property Type is blank'; }
+  }
   return row;
 }
 function matchSuburb(row){
@@ -592,38 +637,41 @@ function checkRegisters(row){
     if (e.date && (row.contract || row.uncond) && [row.contract, row.uncond].filter(Boolean).every(d => dayDiff(d, e.date) > DATE_SLACK_DAYS))
       row.flags.push(['regmis', e.src + ' purchase date ' + e.date + ' v export ' + (row.contract ? 'contract date ' + row.contract : 'unconditional date ' + row.uncond)]);
   });
-  const typed = row.reg.find(e => e.type);
-  if (typed) { row.typeAuto = typed.type === 'D' ? 'U' : typed.type; row.typeSrc = 'register';
+  const typed = row.typeSrc === 'file' ? null : row.reg.find(e => e.type);
+  if (typed) { row.typeAuto = typed.type === 'D' ? 'U' : typed.type; row.typeSrc = 'register'; row.noType = false;
     row.typeWhy = 'from the ' + typed.src + ' (' + (typed.typeRaw || TYPE_NAME[typed.type]) + ')' + (typed.type === 'D' ? ' — a development site is read on the unit series, the IRR Calculator’s rule' : ''); }
 }
 /* the council (or capital) median at a month; usable = has a median on enough sales */
-function councilAt(row, t, m){ const r = S.forge.lga.get(councilKey(row.sub.state, row.sub.lga) + '|' + t + '|' + m); return r || null; }
+function councilAt(row, t, m){ const r = S.forge.lga.get(councilKey(row.cn.state, row.cn.name) + '|' + t + '|' + m); return r || null; }
 const usable = r => !!(r && r.med12 > 0 && r.sales12 >= MIN_SALES);
 function compute(row){
-  const flags = row.flags.filter(f => ['noprice', 'nodate', 'regsold', 'regmis'].includes(f[0]));
+  const flags = row.flags.filter(f => ['noprice', 'nodate', 'regsold', 'regmis', 'dup', 'lgadiff'].includes(f[0]));
   const t = row.typeHand || row.typeAuto;
   const res = { status: null, why: '', value: null, t, flags, series: null };
   row.res = res;
+  const untyped = row.noType && !row.typeHand;
   if (row.typeHand) res.typeNote = 'set by hand on this page (not saved)';
-  else if (row.typeSrc === 'address') flags.push(['typeinf', 'House or unit inferred ' + row.typeWhy]);
+  else if (row.typeSrc === 'address' && !untyped) flags.push(['typeinf', 'House or unit inferred ' + row.typeWhy]);
   if (row.soldDate) { flags.unshift(['sold', 'Sold ' + row.soldDate + ' (the export’s Sold Date)']); res.status = 'sold'; res.why = 'sold'; return res; }
-  if (!row.sub) flags.push(['nosuburb', row.subWhy || 'Suburb not matched']);
+  if (!row.cn) flags.push(['nosuburb', row.subWhy || 'Suburb not matched']);
   if (!row.base) { res.status = 'fail'; res.why = !row.price ? 'no purchase price' : 'no purchase date'; return res; }
   const L = S.latest, bm = row.baseMonth;
   if (bm >= L) { flags.push(['after', 'Base month ' + mLabel(bm) + ' is not before the latest market data (' + mLabel(L) + '): the value is the base']);
     res.status = 'after'; res.why = (row.base.src === 'Purchase price' ? 'bought' : 'appraised') + ' after the latest market data'; res.value = row.base.value; return res; }
   if (bm < FIRST_MONTH) { flags.push(['prehistory', 'No market data for the purchase month (' + mLabel(bm) + '; the Forge starts ' + mLabel(FIRST_MONTH) + ') — needs a manual appraisal']);
     res.status = 'fail'; res.why = 'bought before July 2018, no manual appraisal'; return res; }
-  if (!row.sub) { res.status = 'fail'; res.why = 'suburb not matched'; return res; }
+  if (!row.cn) { res.status = 'fail'; res.why = 'suburb not matched'; return res; }
+  if (untyped) { flags.push(['notype', 'Not a house or unit (' + row.typeWhy + '), so no residential series was applied. If it is one, set the type on this row']);
+    res.status = 'fail'; res.why = 'no house or unit type'; return res; }
   const cb = councilAt(row, t, bm), cl = councilAt(row, t, L);
   res.council = { base: cb, latest: cl };
   const anyLatest = ['H', 'U'].some(p => councilAt(row, p, L));
-  if (!row.sub.lga || !anyLatest) flags.push(['nocouncil', row.sub.lga ? 'Council "' + row.sub.lga + '" has no Cotality council row in ' + mLabel(L) : 'The suburb has no council in the Forge']);
+  if (!row.cn.name || !anyLatest) flags.push(['nocouncil', row.cn.name ? 'Council "' + row.cn.name + '" has no Cotality council row in ' + mLabel(L) : 'The suburb has no council in the Forge']);
   let b, l;
   if (usable(cb) && usable(cl)) { b = cb; l = cl; res.series = 'council'; }
   else {
     const why = [[cb, bm], [cl, L]].map(([r, m]) => !r ? 'no council row in ' + mLabel(m) : !(r.med12 > 0) ? 'no median in ' + mLabel(m) + (r.sales12 != null ? ' (' + r.sales12 + ' sales)' : '') : r.sales12 < MIN_SALES ? 'only ' + r.sales12 + ' sales in the 12 months to ' + mLabel(m) : '').filter(Boolean).join('; ');
-    const capB = S.forge.cap.get(row.sub.state + '|' + t + '|' + bm), capL = S.forge.cap.get(row.sub.state + '|' + t + '|' + L);
+    const capB = S.forge.cap.get(row.cn.state + '|' + t + '|' + bm), capL = S.forge.cap.get(row.cn.state + '|' + t + '|' + L);
     if (capB && capL && capB.med12 > 0 && capL.med12 > 0) { b = capB; l = capL; res.series = 'capital';
       flags.push(['fallback', 'Thin council data (' + why + '): used the ' + capL.name + ' capital-city ' + TYPE_NAME[t].toLowerCase() + ' series']); }
     else { res.status = 'fail'; res.why = 'no market series'; flags.push(['nocouncil', 'No usable council or capital-city series (' + why + ')']); return res; }
@@ -643,7 +691,8 @@ function compute(row){
 const needsDv = row => row.res.status === 'fail' || (row.res.status === 'indexed' && row.res.series === 'capital');
 const FLAG_CHIP = { sold: ['Sold', 'unk'], regsold: ['Register: sold', 'warn'], noprice: ['No price', 'bad'], nodate: ['No date', 'bad'], nosuburb: ['Suburb not matched', 'bad'],
   nocouncil: ['Council not found', 'bad'], fallback: ['Capital fallback', 'warn'], after: ['After latest data', 'info'], prehistory: ['Before 2018-07', 'bad'],
-  large: ['Large move', 'warn'], typeinf: ['Type inferred', 'unk'], regmis: ['Register mismatch', 'warn'] };
+  large: ['Large move', 'warn'], typeinf: ['Type inferred', 'unk'], regmis: ['Register mismatch', 'warn'],
+  notype: ['No house/unit type', 'bad'], dup: ['Same address twice', 'warn'], lgadiff: ['Check council', 'warn'] };
 const REVIEW = f => f[0] !== 'typeinf';    /* "flagged" = any flag but an inferred type */
 const resultText = row => { const r = row.res; return r.status === 'indexed' ? 'Indexed' + (r.series === 'capital' ? ' (capital-city fallback)' : '')
   : r.status === 'after' ? 'Kept at base value: ' + r.why : 'Not indexed: ' + r.why; };
@@ -654,10 +703,14 @@ async function run(){
   $('#piCount').textContent = '';
   setMeta('Reading ' + S.body.length + ' rows…');
   S.rows = S.body.map(prepRow).filter(r => r.rec.name || r.rec.recordId);
+  const seen = new Map();
+  S.rows.forEach(r => { const k = addrKey(r.rec.name); if (k) seen.set(k, (seen.get(k) || 0) + 1); });
+  S.rows.forEach(r => { const n = seen.get(addrKey(r.rec.name)); if (n > 1) r.flags.push(['dup', 'The same address is on ' + (n - 1) + ' other row' + (n > 2 ? 's' : '') + ' of this export']); });
   try {
     await S.reg.ready;
     await loadSuburbs(S.rows);
-    S.rows.forEach(r => { r.sub = matchSuburb(r); checkRegisters(r); });
+    if (S.rows.some(r => r.rec.lga)) await loadCouncils();
+    S.rows.forEach(r => { r.sub = matchSuburb(r); pickCouncil(r); checkRegisters(r); });
     await loadSeries(S.rows);
   } catch (e) { showErr('The market data could not be read: ' + (e.message || e)); renderMeta(); return; }
   S.rows.forEach(compute);
@@ -706,11 +759,11 @@ function chips(row){
 function rowHtml(r){
   const x = r.res, a = r.addr;
   const where = r.sub ? r.sub.name + ' ' + r.sub.state + ' ' + (a.postcode || '') : [a.suburb, a.state, a.postcode].filter(Boolean).join(' ');
-  const council = x.series === 'capital' ? (x.l ? x.l.name + ' (capital)' : '') : (r.sub && r.sub.lga ? r.sub.lga : '');
+  const council = x.series === 'capital' ? (x.l ? x.l.name + ' (capital)' : '') : (r.cn ? r.cn.name : '');
   const val = x.status === 'indexed' || x.status === 'after' ? '<b>' + money(x.value) + '</b>' : '<span class="pi-dash">—</span>';
   const ch = x.change == null ? '<span class="pi-dash">—</span>' : '<span class="' + (x.change >= 0 ? 'pi-pos' : 'pi-neg') + '">' + pct(x.change) + '</span>';
   return '<tr data-i="' + r.i + '"><td class="addr">' + esc(r.rec.name || '(no address)') + '<span class="sub">' + esc(where) + (r.rec.recordId ? ' · ID ' + esc(r.rec.recordId) : '') + '</span></td>'
-    + '<td><button type="button" class="pi-type' + (r.typeHand ? ' hand' : '') + '" data-flip="' + r.i + '" title="Switch house / unit (' + esc(r.typeHand ? 'set by hand' : r.typeWhy) + ')">' + TYPE_NAME[x.t] + '</button></td>'
+    + '<td><button type="button" class="pi-type' + (r.typeHand ? ' hand' : '') + '" data-flip="' + r.i + '" title="Switch house / unit (' + esc(r.typeHand ? 'set by hand' : r.typeWhy) + ')">' + typeLabel(r) + '</button></td>'
     + '<td>' + (council ? esc(council) : '<span class="pi-dash">—</span>') + '</td>'
     + '<td class="num">' + (r.base ? money(r.base.value) + '<span class="sub">' + esc(r.base.src === 'Manual appraisal' ? 'Appraisal' : 'Purchase') + ' · ' + esc(mLabel(r.baseMonth)) + '</span>' : '<span class="pi-dash">—</span>') + '</td>'
     + '<td class="num">' + ch + '</td>'
@@ -742,10 +795,11 @@ function explain(i){
   h += sec('Base', row.base ? kv([['Base value', money(row.base.value)], ['Where from', esc(row.base.src) + ', ' + esc(row.base.dateSrc) + ' ' + esc(row.base.date)], ['Base month', esc(mLabel(row.baseMonth))]])
     + (row.notes.length ? '<ul class="pi-flagl" style="margin-top:8px">' + row.notes.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul>' : '')
     : '<div class="pi-calc">No base: ' + esc(!row.price ? 'the row has no usable purchase price' : 'the row has no usable contract or unconditional date') + ' and no dated manual appraisal.</div>');
-  const typeLine = TYPE_NAME[x.t] + ' — ' + (row.typeHand ? 'set by hand on this page (not saved)' : row.typeWhy) + ' <button type="button" class="pi-type" data-flip="' + row.i + '">Switch to ' + (x.t === 'H' ? 'unit' : 'house') + '</button>';
+  const next = row.noType ? (!row.typeHand ? 'Set to house' : row.typeHand === 'H' ? 'Switch to unit' : 'Clear the type') : 'Switch to ' + (x.t === 'H' ? 'unit' : 'house');
+  const typeLine = typeLabel(row) + ' — ' + esc(row.typeHand ? 'set by hand on this page (not saved)' : row.typeWhy) + ' <button type="button" class="pi-type" data-flip="' + row.i + '">' + next + '</button>';
   h += sec('Suburb and council', kv([['Address read as', esc([a.suburb || '(no comma before the suburb)', a.state, a.postcode].filter(Boolean).join(' ')) + (a.stateFrom === 'postcode' ? ' (state from the postcode)' : '')],
     ['Cotality suburb', row.sub ? esc(row.sub.name + ' ' + row.sub.state + ' ' + (a.postcode || row.sub.postcode)) : '<span class="pi-neg">' + esc(row.subWhy || 'not matched') + '</span>'],
-    ['Council', row.sub ? esc(row.sub.lga || 'none recorded') + ' <span class="pi-dash">(the suburb’s council in ' + esc(mLabel(L)) + ')</span>' : ''],
+    ['Council', row.cn ? esc((row.cn.name || 'none recorded') + (a.state ? '' : ', ' + row.cn.state)) + ' <span class="pi-dash">(' + (row.cn.src === 'file' ? 'the export’s LGA column' : 'the suburb’s council in ' + esc(mLabel(L))) + ')</span>' : ''],
     ['Property type', typeLine]]));
   if (x.council) {
     let t = '<table class="pi-series"><thead><tr><th>Series</th><th>Month</th><th>Name that month</th><th class="num">12-month median</th><th class="num">Sales (12 mo)</th></tr></thead><tbody>'
@@ -763,7 +817,8 @@ function explain(i){
     ['IRR register', S.reg.irr ? (row.reg.find(e => e.src === 'IRR register') ? regLine(row.reg.find(e => e.src === 'IRR register')) : 'no match') : esc(S.reg.irrMsg)]]));
   h += sec('From the export', kv([['Purchase price', row.price ? money(row.price) : esc(row.rec.priceRaw == null ? '' : String(row.rec.priceRaw))], ['Contract date', esc(row.contract || String(row.rec.contractRaw == null ? '' : row.rec.contractRaw))],
     ['Unconditional date', esc(row.uncond || String(row.rec.uncondRaw == null ? '' : row.rec.uncondRaw))], ['Manual appraisal', esc([row.rec.manValRaw, row.rec.manDateRaw].filter(v => !isBlank(v)).join(' on '))],
-    ['HubSpot value now', row.rec.curVal > 0 ? money(row.rec.curVal) : ''], ['Sold date', esc(row.soldDate || '')]]));
+    ['HubSpot value now', row.rec.curVal > 0 ? money(row.rec.curVal) : ''], ['Sold date', esc(row.soldDate || '')],
+    S.map.lga >= 0 && ['LGA', esc(row.rec.lga)], S.map.ptype >= 0 && ['Property type', esc(row.rec.ptype)]]));
   $('#drBody').innerHTML = h;
   showDrawer(true);
 }
@@ -775,23 +830,26 @@ function showDrawer(on){
 }
 function flip(i){
   const row = S.rows.find(r => r.i === i); if (!row) return;
-  const now = row.typeHand || row.typeAuto;
-  row.typeHand = now === 'H' ? 'U' : 'H';
-  if (row.typeHand === row.typeAuto) row.typeHand = null;
+  if (row.noType) row.typeHand = !row.typeHand ? 'H' : row.typeHand === 'H' ? 'U' : null;      /* not set -> house -> unit -> not set */
+  else {
+    const now = row.typeHand || row.typeAuto;
+    row.typeHand = now === 'H' ? 'U' : 'H';
+    if (row.typeHand === row.typeAuto) row.typeHand = null;
+  }
   compute(row); renderAll();
   if (S.openI === i) explain(i);
-  toast(row.rec.name + ': ' + TYPE_NAME[row.res.t].toLowerCase());
+  toast(row.rec.name + ': ' + typeLabel(row).toLowerCase());
 }
 
 /* ═══ downloads ═════════════════════════════════════════════════════════════ */
 const CSV_COLS = ['Record ID', 'Name', 'Indexed Value', 'Result', 'Market Data As At', 'Base Value', 'Base Source', 'Base Date', 'Base Month', 'Property Type', 'Type Source',
-  'Council', 'Series Used', 'Median At Base Month', 'Median At Latest Month', 'Index Ratio', 'Change %', 'Previous HubSpot Value', 'Needs Desktop Valuation', 'Flags', 'Advisor'];
+  'Council', 'Council Source', 'Series Used', 'Median At Base Month', 'Median At Latest Month', 'Index Ratio', 'Change %', 'Previous HubSpot Value', 'Needs Desktop Valuation', 'Flags', 'Advisor'];
 function csvRow(r){
-  const x = r.res, idx = x.status === 'indexed';
+  const x = r.res, idx = x.status === 'indexed', untyped = r.noType && !r.typeHand;
   return [r.rec.recordId, r.rec.name, x.value != null ? x.value : '', resultText(r), monthEnd(S.latest),
-    r.base ? r.base.value : '', r.base ? r.base.src : '', r.base ? r.base.date : '', r.baseMonth || '', TYPE_NAME[x.t],
-    r.typeHand ? 'set by hand' : r.typeSrc === 'register' ? r.typeWhy.replace(/^from the /, '') : 'inferred from the address',
-    r.sub ? r.sub.lga || '' : '', idx ? (x.series === 'capital' ? x.l.name + ' capital-city series (fallback)' : 'Council') : '',
+    r.base ? r.base.value : '', r.base ? r.base.src : '', r.base ? r.base.date : '', r.baseMonth || '', untyped ? '' : TYPE_NAME[x.t],
+    r.typeHand ? 'set by hand' : untyped ? '' : r.typeSrc === 'address' ? 'inferred from the address' : r.typeWhy.replace(/^from the /, ''),
+    r.cn ? r.cn.name : '', r.cn ? (r.cn.src === 'file' ? 'export’s LGA column' : 'suburb’s council') : '', idx ? (x.series === 'capital' ? x.l.name + ' capital-city series (fallback)' : 'Council') : '',
     idx ? x.b.med12 : '', idx ? x.l.med12 : '', idx ? +x.ratio.toFixed(6) : '', idx ? +(x.change * 100).toFixed(2) : '',
     r.rec.curVal > 0 ? r.rec.curVal : '', needsDv(r) ? 'Yes' : 'No', x.flags.map(f => FLAG_CHIP[f[0]][0] + ': ' + f[1]).join('; '), r.rec.advisor];
 }
