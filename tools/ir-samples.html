@@ -203,6 +203,9 @@ body.irs-present .irs-stage{align-items:center;height:100vh;background:#0b0e14}
    reading it replaced, so the row stays clear of the heading; "12.88%" still fits */
 .irs-lvrin.irs-ratein{padding:0 2px}
 .irs-lvrin.irs-ratein input{width:48px;padding:3px 2px;text-align:center}
+/* and for a typed engagement fee at the start of the loan row (2026-12-09): room for "$999,999" */
+.irs-lvrin.irs-feein{padding:0 2px}
+.irs-lvrin.irs-feein input{width:70px;padding:3px 2px;text-align:center}
 .irs-fixed{font:700 11px 'Montserrat',sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#63666A;white-space:nowrap;padding:0 4px}
 /* line-item breakdown rows */
 .irs-li{display:flex;align-items:center;justify-content:space-between;gap:10px;height:20px;border-bottom:1px solid #F1F3F5;font-size:12.5px}
@@ -372,11 +375,11 @@ let RATES = { current: 0.065, normalised: 0.0494 };   /* refreshed from rdp_runw
    PDF rule so the screen and the printout agree until somebody moves a toggle:
    interest-only at the normalised rate, the file's own LVR. The loan is always
    30 years (Saskia, meeting 2026-09-21) — `term` is kept only so the maths reads. */
-const deck = { i: -1, page: 0, lvr: null, rateMode: 'norm', rate: null, loan: 'io', term: 30 };
+const deck = { i: -1, page: 0, lvr: null, rateMode: 'norm', rate: null, loan: 'io', term: 30, fee: null };
 const PAGES = 2;
 function defaultAssumptions() {
   /* 108% of the purchase price for every sample (Van 2026-10-27), whatever LVR the file was modelled at */
-  return { lvr: 1.08, rateMode: 'norm', rate: null, loan: 'io', term: 30, mtr: null };   /* mtr null = the file's own marginal tax rate */
+  return { lvr: 1.08, rateMode: 'norm', rate: null, loan: 'io', term: 30, mtr: null, fee: null };   /* mtr null = the file's own marginal tax rate; fee null = the file's own engagement fee */
 }
 /* What the PDF prints, whatever the toggles say (Saskia 2026-09-21). */
 function printAssumptions(file) { return defaultAssumptions(file); }
@@ -833,7 +836,7 @@ function renderSlide() {
   }));
   /* the typed LVR applies on Enter or on leaving the box: 1 to 120% of the purchase price, one decimal.
      Anything else puts back what was there. Its keys stay in the box (the arrows turn pages elsewhere). */
-  const lv = $('#irsScale').querySelector('.irs-lvrin:not(.irs-ratein) input');
+  const lv = $('#irsScale').querySelector('.irs-lvrin:not(.irs-ratein):not(.irs-feein) input');
   if (lv) {
     const was = lv.value;
     lv.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') lv.blur(); });
@@ -856,6 +859,20 @@ function renderSlide() {
       if (!isFinite(v) || v < 0.5 || v > 15) { rt.value = was; return; }
       deck.rate = Math.round(v * 100) / 10000;
       deck.rateMode = 'custom';
+      renderSlide();
+    });
+  }
+  /* the typed engagement fee, with the same manners: whole dollars from $0 to $999,999, read as the amount filter
+     reads ("15000", "$15,000", "15k"). An emptied box goes back to the file's own fee. Anything else puts back what was there. */
+  const fe = $('#irsScale').querySelector('.irs-feein input');
+  if (fe) {
+    const was = fe.value;
+    fe.addEventListener('focus', () => fe.select());
+    fe.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') fe.blur(); });
+    fe.addEventListener('change', () => {
+      const v = fe.value.trim() ? amount(fe.value) : null;
+      if (fe.value.trim() && (v == null || v > 999999)) { fe.value = was; return; }
+      deck.fee = v == null ? null : Math.round(v);
       renderSlide();
     });
   }
@@ -1094,6 +1111,7 @@ function runModel(file, A) {
   if (!price) return null;
   const rate = rateFor(A, cf0);
   const cf = Object.assign({}, cf0, { budget: price, lvr: A.lvr, rate: rate, loanTermYears: 30 });   /* always a 30-year loan */
+  if (A.fee != null) cf.engagementFee = A.fee;   /* a typed engagement fee stands in for the file's own (advisors 2026-12-09) */
   /* mode 'io' → interest only; anything else → P&I at cf.rate */
   const x = calcCashflow(cf, A.loan === 'io' ? 'io' : 'pi', rate);
   return x ? Object.assign(x, { price, rate, cf }) : null;
@@ -1124,6 +1142,10 @@ function ctlHtml(A, file) {
         '<button type="button" data-step="1" title="0.25% higher">+</button></div>' +
     '</div>' +
     '<div style="display:flex;gap:5px;align-items:center">' +
+      /* the engagement fee in use, in a box that takes a typed one (advisors 2026-12-09): lit while a typed fee stands in for the file's.
+         No maxlength: a box that cut "$1,000,000" short at nine characters read it as $100,000 instead of refusing it. */
+      '<div class="irs-seg"><span class="lb">Engagement fee</span><label class="irs-lvrin irs-feein' + (A.fee != null ? ' on' : '') + '"><input type="text" inputmode="decimal" value="' +
+        money(A.fee != null ? A.fee : +cf.engagementFee || 0) + '" title="Empty the box for the report&rsquo;s own fee" aria-label="Engagement fee, in dollars"></label></div>' +
       seg('Loan', 'loan', [['io', 'Interest only', A.loan === 'io'], ['pi', 'Principal &amp; interest', A.loan === 'pi']]) +
       '<span class="irs-fixed">30-year loan</span>' +
     '</div></div>';
@@ -1178,7 +1200,7 @@ function slideCashflow(s, A) {
   costRows.push(['Property + allowances', money(x.price + n('maintenanceAllowance') + n('cosmeticWorks') + n('minRentalStdCost')), 'tot']);
   const acqRows = [
     ['Stamp duty', money(n('stampDuty'))],
-    ['Engagement fee', money(n('engagementFee'))],
+    ['Engagement fee', money(+x.cf.engagementFee || 0)],   /* the fee in use: the file's own, or the one typed on the rail */
     ['Acquisition fee', money(n('acquisitionFee'))],
     ['Mortgage & title transfer fee', money(n('titleTransfer'))],
     ['Conveyancing / legal', money(n('conveyancing'))],
