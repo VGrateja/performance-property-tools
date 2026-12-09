@@ -127,21 +127,30 @@ where there is one and the average of the two valuations everywhere else. On thi
 
 - **Indexed value** is the first valuation (everything above). A row bought in or after the latest market month keeps its
   purchase price, and that price is its first valuation.
+- **A manual appraisal that stands** (`row.stand`: dated in or after the latest market month) is what gets published. With
+  AI values in use it is no longer the base of the first valuation: kept at the appraisal the row would only be compared
+  with itself, and the first appraisal log held the very figures HubSpot's manual field already had. So `compute` indexes
+  such a row from its purchase (`row.pur`), and the gap is against that. When the purchase cannot be indexed (before the
+  Forge's first month, no suburb, no type, no series) the row stays at the appraisal (`row.purFail`), as it does without AI
+  values. Such a row is never on the desktop-valuation list. Without AI values nothing changes: the row is kept at its
+  appraisal. `loadSeries` reads the purchase month of these rows on every run, so adding the AI file needs no new query.
 - **AI value** is the second: an AI appraisal made outside the hub. The page runs no appraisal (the hub has no AI); it reads
   the figures from a file added with "Add AI values", or from an `AI Appraisal Value` column in the export itself. The file is
   a CSV or XLSX with a value column and a Record ID and/or address column, picked in a column step that is always shown
   (`AI_FIELDS` holds the header names it guesses from). A row is matched to the export by Record ID, else by the registers'
-  address key (`addrKey`). The first figure for a property is used and repeats are counted. A file figure wins over the
+  address key (`addrKey`). When the file lists a property more than once, the figure with the newest date is used (the
+  optional `Date of the value` column); with no date column, the first. Repeats are counted. A file figure wins over the
   export's column. The meta line says how many properties matched, how many figures are for a property not in the export,
-  how many repeats were ignored and how many rows had no value.
+  how many repeats were ignored and how many rows had no value; a row with no property and no value (a sheet's unused,
+  pre-filled rows) is not counted. The guessed headings cover an appraisal log's own words: `Property`, `Appraised Price`,
+  `Date`. Only the first sheet of a workbook is read.
 - **Gap** = AI value − indexed value, in dollars and as a share of the indexed value.
 - **Order** (`ranked`): once any row has an AI value the list runs from the biggest gap down, by percent (default) or by
   dollars, with "File order" as the third choice. Rows whose manual appraisal already stands come after the other gaps; rows
   with no gap keep the file's order at the end. "Download results (Excel)" follows the order on screen, so it is the review
   list.
 - **Value to publish** (`publish`, labels in `PUB`):
-  1. a manual appraisal dated in or after the latest market month stands as it is (the rows kept at their base with a
-     manual-appraisal base);
+  1. a manual appraisal dated in or after the latest market month stands as it is (`row.stand`);
   2. otherwise the average of the indexed value and the AI value, rounded to the nearest $1,000;
   3. with only one of the two, that one (an AI-only value is rounded to $1,000, and the row stays on the desktop-valuation list);
   4. a sold row, or a row with neither, has none.
@@ -151,6 +160,13 @@ where there is one and the average of the two valuations everywhere else. On thi
   into HubSpot and the export run again. The page takes no typed values: the upload is never saved, so a typed figure would
   be lost on reload.
 - A row with no AI value, once AI values are in use, carries the chip "No AI value". It does not count as flagged.
+- **The Two valuations view** (`S.view`, the View choice above the tiles, shown once any row has an AI value; the page
+  stays on the indexation table until it is used). It lists only the properties that have both valuations, in the gap
+  order, with the columns `Property`, `Base`, `Indexed value`, `AI value` (and its month), `Gap`, `Manual appraisal` (and
+  its month) and `To publish`. A row carries a chip when a register says it is sold or its address is on the export twice.
+  Its tiles (`twoStats`): both valuations, still to appraise, manual appraisal done, median gap, AI value higher, AI value
+  lower. Under them, the gap in four bands (under 5%, 5% to 10%, 10% to 20%, 20% or more) and the to-publish totals. Its
+  Show choice: both valuations, still to appraise, manual appraisal done. The downloads are the same in both views.
 
 ## Input
 
@@ -236,8 +252,10 @@ script itself (no referrer, nothing from the file).
   kept identical to the IRR Calculator.
 - In-browser file parsing (CSV + XLSX) with no upload, no storage and no logging of rows.
 - The second valuation: `AI_FIELDS`, `readAiFile` / `buildAi` / `attachAi` (the file, its column step, matching by Record ID
-  then address key), `publish` + `PUB` (the value to publish and its source) and `ranked` (the gap order). In the OS the
-  manual appraisal and the AI value could be stored fields instead of an upload; the rules stay the same.
+  then address key, the newest dated figure), `compute` (the purchase base of a row whose manual appraisal stands),
+  `publish` + `PUB` (the value to publish and its source), `ranked` (the gap order) and the Two valuations view (`twoStats`,
+  `twoHtml`). In the OS the manual appraisal and the AI value could be stored fields instead of an upload; the rules stay
+  the same.
 - The two workbooks: `XC` and `XL` (headings, widths, formats, which columns are optional, title and footnote of each),
   `listWorkbook` and `dvLines` (row height from measured text). Use the workbook writer of the pp-os Data Extractor port if it has one.
 - The constants: `MIN_SALES = 20`, `BIG_MOVE = 0.20`, `BIG_MOVE_PA = 0.25`, `BIG_FALL = 0.05`, `DATE_SLACK_DAYS = 90`,
@@ -261,7 +279,15 @@ script itself (no referrer, nothing from the file).
   AI-only and indexed-only rows, a sold row, the three Orders, the results workbook in the order on screen, the explain
   drawer, privacy, a second export keeping the AI values and Clear dropping them. Its expected figures are worked out in
   the check from the CSV's `Indexed Value` and the AI file, not from the page's publish code. A sixth run reads the AI value
-  from a column of the export (dark 1440 and light 400), then adds the file to show the file wins.
+  from a column of the export (dark 1440 and light 400), then adds the file to show the file wins. A seventh run adds a
+  synthetic workbook laid out like an appraisal log (no Record ID, `Appraised Price`, real date cells, a property listed
+  twice, unused rows, a second sheet): the column step, the newest figure, a standing manual appraisal that holds the
+  log's own figure (first valuation from the purchase, worked out in the check from the fixture), one whose purchase
+  cannot be indexed, and the Two valuations view (columns, order, tiles and bands counted from the CSV, its Show choice,
+  the explain drawer, privacy, back to the indexation table, Clear; dark 1440 and light 400).
+- `real-run.mjs <export> --ai <file>` adds a real AI values file on top and prints the same kind of totals for it: matched
+  and unmatched counts, the tiles and bands of the Two valuations view, how many standing appraisals were indexed from the
+  purchase, and the spread of the gap. Totals only, in memory.
 - `render-dv.mjs <file.xlsx> <out.png>` draws a workbook from the widths, heights, fonts and formats the file stores and
   reports every cell whose text does not fit its box. No spreadsheet program is installed on the build machine, so this is
   the stand-in for opening the file.
@@ -303,3 +329,12 @@ script itself (no referrer, nothing from the file).
   latest market month stands as it is. See "Two valuations, the gap and the value to publish". QA: the new checks failed on
   the page as it was (7 failures), then 128 page checks pass; the independent check still matches 37/37; on the real list
   (totals only, in memory; it has no AI values) the independent recalculation still gives the page's answer on every row.
+- 2026-12-09 — fitted to the first appraisal log, and a view for the review. The log has no Record ID, its value sits
+  under `Appraised Price`, it lists a property more than once, most of its rows are unused, and its figures were already
+  in HubSpot's manual field. So: `Appraised Price` and `Date` are guessed in the column step; the newest dated figure is
+  used; unused rows are not counted; and with AI values in use a manual appraisal that stands is still what is published,
+  but the first valuation is indexed from the purchase, so the gap compares two separate figures. New "Two valuations"
+  view: the properties that have both, biggest gap first, with the manual appraisal and the value to publish, tiles and
+  gap bands. QA: 5 checks failed on the page as it was, then 153 page checks pass; the independent check still matches
+  37/37; on the real list the recalculation without AI values is unchanged on every row, and a real log was run through
+  the page in memory (totals only).
