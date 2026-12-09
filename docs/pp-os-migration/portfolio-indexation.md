@@ -119,12 +119,45 @@ The order of preference:
 
 The user can flip any row in the page, and set a type on a row that has none (not set → house → unit → not set). Neither is saved.
 
+## Two valuations, the gap and the value to publish
+
+The research team's monthly review (set out 2026-12-08) puts two valuations on every property, ranks the properties by the
+gap between them, has a person appraise by hand from the biggest gap down, and at month end publishes the manual appraisal
+where there is one and the average of the two valuations everywhere else. On this page:
+
+- **Indexed value** is the first valuation (everything above). A row bought in or after the latest market month keeps its
+  purchase price, and that price is its first valuation.
+- **AI value** is the second: an AI appraisal made outside the hub. The page runs no appraisal (the hub has no AI); it reads
+  the figures from a file added with "Add AI values", or from an `AI Appraisal Value` column in the export itself. The file is
+  a CSV or XLSX with a value column and a Record ID and/or address column, picked in a column step that is always shown
+  (`AI_FIELDS` holds the header names it guesses from). A row is matched to the export by Record ID, else by the registers'
+  address key (`addrKey`). The first figure for a property is used and repeats are counted. A file figure wins over the
+  export's column. The meta line says how many properties matched, how many figures are for a property not in the export,
+  how many repeats were ignored and how many rows had no value.
+- **Gap** = AI value − indexed value, in dollars and as a share of the indexed value.
+- **Order** (`ranked`): once any row has an AI value the list runs from the biggest gap down, by percent (default) or by
+  dollars, with "File order" as the third choice. Rows whose manual appraisal already stands come after the other gaps; rows
+  with no gap keep the file's order at the end. "Download results (Excel)" follows the order on screen, so it is the review
+  list.
+- **Value to publish** (`publish`, labels in `PUB`):
+  1. a manual appraisal dated in or after the latest market month stands as it is (the rows kept at their base with a
+     manual-appraisal base);
+  2. otherwise the average of the indexed value and the AI value, rounded to the nearest $1,000;
+  3. with only one of the two, that one (an AI-only value is rounded to $1,000, and the row stays on the desktop-valuation list);
+  4. a sold row, or a row with neither, has none.
+
+  An older manual appraisal is the base of the indexed value and is averaged like any other row.
+- The manual appraisal is the export's own (`Current Appraisal Value (Manual)` + `Appraisal Date (Manual)`), so it is typed
+  into HubSpot and the export run again. The page takes no typed values: the upload is never saved, so a typed figure would
+  be lost on reload.
+- A row with no AI value, once AI values are in use, carries the chip "No AI value". It does not count as flagged.
+
 ## Input
 
 HubSpot export, CSV or XLSX (first sheet, SheetJS 0.18.5 from the CDN, as in Sold Check). Columns are matched by header name.
 The ones used are `Record ID`, `Name` (the address), `Actual Purchase / Sale Price $`, `Contract Date`, `Unconditional Date`,
 `Current Appraisal Value (Manual)`, `Appraisal Date (Manual)`, `LGA`, `Property Type`, `Current Appraisal Value` (shown as
-"HubSpot now"), `Sold Date` and `Advisor`. Only the first four are required; `LGA` and `Property Type` are used when present. If a needed column is not found, a mapping step lets the user pick it. The client account, rent and variance
+"HubSpot now"), `AI Appraisal Value` (the second valuation, when the export carries it), `Sold Date` and `Advisor`. Only the first four are required; `LGA` and `Property Type` are used when present. If a needed column is not found, a mapping step lets the user pick it. The client account, rent and variance
 columns are not read.
 
 Addresses are read as `<street>, <Suburb>, <STATE or state name>, <postcode>` in any of its forms: "WA 6169", "Victoria",
@@ -145,7 +178,7 @@ postcodes and punctuation dropped.
 
 ## Privacy
 
-The uploaded file lives in the tab's memory only. Nothing from it is saved to Supabase, localStorage, sessionStorage, telemetry
+The uploaded file, and the AI values file, live in the tab's memory only. Nothing from them is saved to Supabase, localStorage, sessionStorage, telemetry
 or logs, and a reload clears it. The page writes nothing to the database. Its only filters are postcodes, or a suburb name when
 an address has no postcode, used to read market data. The council list for the `LGA` column is read whole (by level and month),
 so no council name from the file is sent. QA asserts all of this: storage writes, console and every query were
@@ -154,8 +187,10 @@ script itself (no referrer, nothing from the file).
 
 ## Output
 
-- **Download CSV for HubSpot** (`portfolio-indexation-hubspot-as-at-YYYY-MM.csv`, every row). Columns: `Record ID`, `Name`,
-  `Indexed Value` (blank when not indexed), `Result`, `Market Data As At`, `Base Value`, `Base Source`, `Base Date`,
+- **Download CSV for HubSpot** (`portfolio-indexation-hubspot-as-at-YYYY-MM.csv`, every row, always in the file's order).
+  Columns: `Record ID`, `Name`, `Value To Publish` (the column to import; blank for a sold row or a row with no value),
+  `Value Source` (`Manual appraisal`, `Average of the indexed value and the AI value`, `Indexed value (no AI value)` or
+  `AI value (not indexed)`), `Indexed Value` (blank when not indexed), `AI Value`, `Gap`, `Gap %`, `Result`, `Market Data As At`, `Base Value`, `Base Source`, `Base Date`,
   `Base Month`, `Property Type`, `Type Source`, `Council`, `Council Source`, `Series Used`, `Median At Base Month`, `Median At Latest Month`,
   `Index Ratio`, `Change %`, `Previous HubSpot Value`, `Needs Desktop Valuation`, `Flags`, `Advisor`. Dates are ISO. The file
   is UTF-8 with a BOM, and text cells starting with `= + - @` are prefixed with `'`.
@@ -182,7 +217,9 @@ script itself (no referrer, nothing from the file).
   indexed, kept at base, sold, not indexed). Columns as the desktop list, with `Result` (the CSV's `Result` text) in place of
   the reason and `Indexed value` (bold) in place of the capital-city one; `Notes` also drops the flag that only repeats
   "after the latest data". It is not the import file: HubSpot's import wants one sheet with the headings in row 1, and this
-  sheet opens with a logo and title. The CSV stays the file to import.
+  sheet opens with a logo and title. The CSV stays the file to import. Once any row has an AI value it gains `AI value`,
+  `Gap`, `Value to publish` (bold) and `Value source` after `Change`, its rows follow the Order on screen, and its footnote
+  states the gap and publish rules. The desktop-valuation list gains `AI value` where a listed row has one.
 
 ## What pp-os needs to port it
 
@@ -198,6 +235,9 @@ script itself (no referrer, nothing from the file).
 - `canonLga` + `LGA_ALIAS` kept identical to the hub copies (data-extractor, build scripts). `ptypeFromName` / `ptypeFromLabel`
   kept identical to the IRR Calculator.
 - In-browser file parsing (CSV + XLSX) with no upload, no storage and no logging of rows.
+- The second valuation: `AI_FIELDS`, `readAiFile` / `buildAi` / `attachAi` (the file, its column step, matching by Record ID
+  then address key), `publish` + `PUB` (the value to publish and its source) and `ranked` (the gap order). In the OS the
+  manual appraisal and the AI value could be stored fields instead of an upload; the rules stay the same.
 - The two workbooks: `XC` and `XL` (headings, widths, formats, which columns are optional, title and footnote of each),
   `listWorkbook` and `dvLines` (row height from measured text). Use the workbook writer of the pp-os Data Extractor port if it has one.
 - The constants: `MIN_SALES = 20`, `BIG_MOVE = 0.20`, `BIG_MOVE_PA = 0.25`, `BIG_FALL = 0.05`, `DATE_SLACK_DAYS = 90`,
@@ -216,7 +256,12 @@ script itself (no referrer, nothing from the file).
   widths and the frozen heading) in runs 1 and 3, and in a fourth run of awkward cells: 12- and 14-digit record IDs, IDs with
   letters or a leading zero, long and all-capitals addresses, a long type, a name that starts with `=`. The all-rows workbook
   is compared with the HubSpot CSV cell by cell on every row (indexed value, base value, result, base date, HubSpot value,
-  change).
+  change). A fifth run adds a synthetic AI values file: the column step, matching by Record ID and by address, a repeat, a
+  figure for a property not in the export, a row with no value, the average and its rounding, a standing manual appraisal,
+  AI-only and indexed-only rows, a sold row, the three Orders, the results workbook in the order on screen, the explain
+  drawer, privacy, a second export keeping the AI values and Clear dropping them. Its expected figures are worked out in
+  the check from the CSV's `Indexed Value` and the AI file, not from the page's publish code. A sixth run reads the AI value
+  from a column of the export (dark 1440 and light 400), then adds the file to show the file wins.
 - `render-dv.mjs <file.xlsx> <out.png>` draws a workbook from the widths, heights, fonts and formats the file stores and
   reports every cell whose text does not fit its box. No spreadsheet program is installed on the build machine, so this is
   the stand-in for opening the file.
@@ -250,3 +295,11 @@ script itself (no referrer, nothing from the file).
   file, so the CSV is unchanged. QA: 90 page checks pass (the workbook equals the CSV on every row), the independent check
   still matches 37/37, no cut-off cell in six synthetic workbooks, and on the real list (totals only, in memory) the
   workbook's indexed value is the page's on every row.
+- 2026-12-09 — the research team's monthly review, set out the day before: two valuations a property, ranked by the gap, a
+  manual appraisal from the top down, and the manual appraisal or else the average published. The page now reads the AI
+  appraisal's figures (a file added with "Add AI values", or an `AI Appraisal Value` column in the export; it runs no
+  appraisal itself), shows `AI value`, `Gap` and `To publish` beside the indexed value, orders the list from the biggest gap
+  down, and writes `Value To Publish` and `Value Source` first in the HubSpot CSV. A manual appraisal dated in or after the
+  latest market month stands as it is. See "Two valuations, the gap and the value to publish". QA: the new checks failed on
+  the page as it was (7 failures), then 128 page checks pass; the independent check still matches 37/37; on the real list
+  (totals only, in memory; it has no AI values) the independent recalculation still gives the page's answer on every row.

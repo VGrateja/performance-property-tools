@@ -24,7 +24,13 @@
    rounded once to the nearest $1,000. med12 = Cotality's 12-month median sale
    price, council level, from the Data Forge (forge_cl_suburbs, mig 083).
 
-   PRIVACY: the uploaded file lives in this tab's memory only. Nothing from it
+   Research team, 2026-12-08, the monthly review: two valuations a property, this
+   page's indexed value and an AI appraisal made outside the hub (read here from
+   a file or an export column; this page runs no appraisal). The list runs from
+   the biggest gap between the two down; a person appraises by hand from the
+   top; what is published is that manual appraisal, else the average of the two.
+
+   PRIVACY: the uploaded files live in this tab's memory only. Nothing from it
    is saved to Supabase, localStorage, sessionStorage, telemetry or logs, and a
    reload clears it. Only postcodes (or a suburb name when the address has no
    postcode) go to the database, as search filters for market data.
@@ -176,7 +182,7 @@ table.pi td.flags{min-width:200px}
   <div class="pi-head">
     <div class="pi-eyebrow">The Vault · Annual portfolio review</div>
     <h1>Portfolio Indexation</h1>
-    <p>Re-values each client property from what was paid (or a later manual appraisal) by how much its council's 12-month median sale price has moved since, using Cotality data from the Data Forge. Upload the HubSpot export, check the flags, then download the CSV for HubSpot and the list of properties that need a desktop valuation.</p>
+    <p>Re-values each client property from what was paid (or a later manual appraisal) by how much its council's 12-month median sale price has moved since, using Cotality data from the Data Forge. Upload the HubSpot export and check the flags. Add the AI appraisal values to rank every property by the gap between the two valuations. Then download the CSV for HubSpot, which carries the value to publish, and the list of properties that need a desktop valuation.</p>
   </div>
   <div class="pi-meta" id="piMeta">Loading market data…</div>
   <div class="pi-err" id="piErr" hidden></div>
@@ -188,6 +194,7 @@ table.pi td.flags{min-width:200px}
     <div class="pi-priv">The file stays in this browser tab. Nothing from it is saved or sent anywhere, and reloading the page clears it.</div>
   </div>
   <input type="file" id="piFile" accept=".csv,.xlsx,.xls,.xlsm,text/csv" hidden>
+  <input type="file" id="piAiFile" accept=".csv,.xlsx,.xls,.xlsm,text/csv" hidden>
 
   <div class="pi-map" id="piMap" hidden></div>
 
@@ -204,8 +211,11 @@ table.pi td.flags{min-width:200px}
           <button type="button" data-f="flagged">Flagged</button>
         </div>
       </div>
+      <label class="pi-field" id="fSortWrap" hidden><span>Order</span><select id="fSort">
+        <option value="gappct">Biggest gap first (%)</option><option value="gapamt">Biggest gap first ($)</option><option value="file">File order</option></select></label>
       <label class="pi-field grow"><span>Search</span><input id="fSearch" class="pi-search" type="search" placeholder="Address, suburb or record ID" autocomplete="off"></label>
       <div class="pi-actions">
+        <button type="button" class="pi-btn" id="btnAi">Add AI values</button>
         <button type="button" class="pi-btn" id="btnCols">Columns</button>
         <button type="button" class="pi-btn" id="btnClear">Clear</button>
         <button type="button" class="pi-btn" id="btnDv">Download desktop valuations</button>
@@ -226,6 +236,9 @@ table.pi td.flags{min-width:200px}
     <b>Large move</b>: a change of <span data-k="big">20</span>% or more either way at <span data-k="bigpa">15</span>% a year or faster, or any fall of <span data-k="fall">10</span>% or more, is flagged for review.
     <b>Not indexed</b>: sold (the export's Sold Date); no purchase price or date; suburb not matched and no council in the export; no house or unit type; bought before July 2018, where the Forge has no council history (a manual appraisal is needed); bought in or after the latest market month, which keeps the purchase price.
     <b>Needs a desktop valuation</b> = every row that could not be indexed (sold rows aside) plus every row indexed on the capital-city fallback. Large moves, inferred types, an address that appears on two rows, council differences and register differences are flagged for a look, not sent for valuation.
+    <b>AI value</b>: the second valuation, an AI appraisal made outside this page. Its figures are read from a file you add here (matched to the export by Record ID, else by address) or from an AI value column in the export. This page runs no appraisal.
+    <b>Gap</b> = the AI value less the indexed value, in dollars and as a share of the indexed value. With AI values the list runs from the biggest gap down, so a person can appraise by hand from the top; rows whose manual appraisal already stands come after the rest.
+    <b>Value to publish</b>: a manual appraisal dated in or after the latest market month stands as it is. Otherwise it is the average of the indexed value and the AI value, rounded to the nearest $1,000; with only one of the two, that one. A sold row has none. The manual appraisal is the export's own, so it is typed into HubSpot and the export run again.
     <b>Registers</b>: each address is checked against the Sold Check register and the IRR register, read with your own sign-in. Purchase prices are compared to the dollar; dates differ when the register's date is more than <span data-k="slack">90</span> days from both the contract and the unconditional date.
   </div>
 </div>
@@ -265,6 +278,7 @@ const DATE_SLACK_DAYS = 90;      /* a register date this far from both export da
 /* Everything about the upload lives here, in memory only. Never write any of it to storage. */
 const S = {
   latest: null, fileName: '', head: [], body: [], map: {}, rows: [], show: 'all', q: '', openI: null,
+  ai: null, aiPick: null, aiOn: false, sort: 'gappct',     /* the AI values file, its column pick, any row has an AI value, the Order */
   reg: { sc: null, irr: null, scMsg: 'reading…', irrMsg: 'reading…', ready: null },
   forge: { subPc: new Map(), subName: new Map(), lga: new Map(), cap: new Map(), cn: null },
 };
@@ -441,12 +455,12 @@ const FIELDS = [
   { k: 'lga', h: 'LGA' },
   { k: 'ptype', h: 'Property Type' },
   { k: 'curVal', h: 'Current Appraisal Value' },
+  { k: 'aiVal', h: 'AI Appraisal Value' },
   { k: 'sold', h: 'Sold Date' },
   { k: 'advisor', h: 'Advisor' },
 ];
-async function readFile(file){
-  showErr('');
-  $('#piFile').value = '';                         /* the same file can be picked again */
+/* a CSV, or the first sheet of a workbook, as rows of cells; null, with the reason on screen, when it cannot be used */
+async function readGrid(file){
   let grid;
   try {
     if (/\.(xlsx|xls|xlsm)$/i.test(file.name)) {
@@ -455,9 +469,15 @@ async function readFile(file){
       const ws = wb.Sheets[wb.SheetNames[0]];
       grid = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null });
     } else grid = parseCsv(await file.text());
-  } catch (e) { showErr('That file could not be read: ' + (e.message || e)); return; }
+  } catch (e) { showErr('That file could not be read: ' + (e.message || e)); return null; }
   grid = grid.filter(r => r && r.some(c => !isBlank(c)));
-  if (grid.length < 2) { showErr('That file has no rows under its header.'); return; }
+  if (grid.length < 2) { showErr('That file has no rows under its header.'); return null; }
+  return grid;
+}
+async function readFile(file){
+  showErr('');
+  $('#piFile').value = '';                         /* the same file can be picked again */
+  const grid = await readGrid(file); if (!grid) return;
   let hi = grid.findIndex(r => r.some(c => ['recordid', 'name'].includes(normHead(c))));
   if (hi < 0) hi = 0;
   S.fileName = file.name;
@@ -479,6 +499,74 @@ function renderMap(missing){
     if (S.map.recordId < 0 || S.map.name < 0 || S.map.price < 0 || (S.map.contract < 0 && S.map.uncond < 0)) { toast('Record ID, Name, the price and a date column are needed', true); return; }
     $('#piMap').hidden = true; await run();
   });
+}
+
+/* ═══ the AI values: the second valuation ═══════════════════════════════════
+   A file of AI appraisal figures, added after the export. Like the export it stays in memory only.
+   A row is matched to the export by Record ID, else by the address key the registers use. */
+const AI_FIELDS = [
+  { k: 'recordId', h: 'Record ID', alt: ['recordid', 'hsobjectid', 'propertyid', 'id'] },
+  { k: 'name', h: 'Address', alt: ['name', 'address', 'propertyaddress', 'property'] },
+  { k: 'value', h: 'AI value', req: true, alt: ['aiappraisalvalue', 'aivalue', 'aiappraisal', 'aivaluation', 'aiestimate', 'appraisalvalue', 'estimatedvalue', 'value'] },
+];
+async function readAiFile(file){
+  showErr('');
+  $('#piAiFile').value = '';
+  const grid = await readGrid(file); if (!grid) return;
+  const known = AI_FIELDS.flatMap(f => f.alt);
+  let hi = grid.findIndex(r => r.filter(c => known.includes(normHead(c))).length > 1);
+  if (hi < 0) hi = 0;
+  const head = grid[hi].map(c => String(c == null ? '' : c).trim()), norm = head.map(normHead), map = {};
+  AI_FIELDS.forEach(f => { const a = f.alt.find(x => norm.includes(x)); map[f.k] = a ? norm.indexOf(a) : -1; });
+  S.aiPick = { fileName: file.name, head, body: grid.slice(hi + 1), map };
+  renderAiMap();
+}
+/* The column pick is always shown: the layout of the AI file is not fixed, and a wrong value column would publish wrong figures. */
+function renderAiMap(){
+  const p = S.aiPick;
+  const opts = sel => '<option value="-1">— not in the file —</option>' + p.head.map((h, i) => '<option value="' + i + '"' + (i === sel ? ' selected' : '') + '>' + esc(h || '(column ' + (i + 1) + ')') + '</option>').join('');
+  $('#piMap').innerHTML = '<h3>AI values: match the columns</h3><p>Pick the columns of <b>' + esc(p.fileName) + '</b> that hold the AI value and the property. A row is matched to the export by Record ID, or by address when its Record ID is blank or not in the export. This file stays in this browser tab too.</p>'
+    + '<div class="pi-map-grid">' + AI_FIELDS.map(f => '<label class="pi-field' + (f.req ? ' req' : '') + '"><span>' + esc(f.h) + '</span><select data-k="' + f.k + '">' + opts(p.map[f.k]) + '</select></label>').join('') + '</div>'
+    + '<button type="button" class="pi-btn primary" id="btnAiGo">Use these values</button> <button type="button" class="pi-btn" id="btnAiNo">Cancel</button>';
+  $('#piMap').hidden = false;
+  $('#piMap').scrollIntoView({ block: 'nearest' });
+  $('#btnAiNo').addEventListener('click', () => { S.aiPick = null; $('#piMap').hidden = true; });
+  $('#btnAiGo').addEventListener('click', () => {
+    $('#piMap').querySelectorAll('select').forEach(s => { p.map[s.dataset.k] = +s.value; });
+    if (p.map.value < 0 || (p.map.recordId < 0 && p.map.name < 0)) { toast('The AI value column and a Record ID or address column are needed', true); return; }
+    buildAi(p);
+    S.aiPick = null; $('#piMap').hidden = true;
+    attachAi(); S.rows.forEach(compute); renderMeta(); renderAll();
+    toast(S.ai.hit ? S.ai.hit + ' properties matched to an AI value' : 'No property in the export matched that file', !S.ai.hit);
+  });
+}
+function buildAi(p){
+  const byId = new Map(), byAddr = new Map(), all = [];
+  let dup = 0, skip = 0;
+  p.body.forEach(r => {
+    const v = parseMoney(r[p.map.value]);
+    const id = p.map.recordId >= 0 && !isBlank(r[p.map.recordId]) ? String(r[p.map.recordId]).trim() : '';
+    const ak = p.map.name >= 0 ? addrKey(r[p.map.name]) : '';
+    if (!(v > 0) || (!id && !ak)) { skip++; return; }
+    if (id ? byId.has(id) : byAddr.has(ak)) { dup++; return; }       /* the first figure for a property is the one used */
+    const e = { v, used: false };
+    all.push(e);
+    if (id) byId.set(id, e);
+    if (ak && !byAddr.has(ak)) byAddr.set(ak, e);
+  });
+  S.ai = { fileName: p.fileName, byId, byAddr, all, dup, skip, hit: 0 };
+}
+/* each export row's AI value: from the file when it has the property, else from the export's own AI column */
+function attachAi(){
+  const A = S.ai;
+  if (A) { A.hit = 0; A.all.forEach(e => { e.used = false; }); }
+  S.rows.forEach(r => {
+    const byId = A && r.rec.recordId ? A.byId.get(r.rec.recordId) : null;
+    const e = byId || (A && A.byAddr.get(addrKey(r.rec.name))) || null;
+    if (e) { e.used = true; A.hit++; r.ai = { value: e.v, by: byId ? 'matched by Record ID' : 'matched by address' }; }
+    else r.ai = r.rec.aiVal > 0 ? { value: r.rec.aiVal, by: 'from the export’s AI column' } : null;
+  });
+  S.aiOn = S.rows.some(r => r.ai);
 }
 
 /* ═══ registers (read with the user's own session; RLS decides) ═══════════════ */
@@ -581,7 +669,7 @@ function cell(r, k){ const i = S.map[k]; return i >= 0 ? r[i] : null; }
 function prepRow(raw, i){
   const rec = { recordId: isBlank(cell(raw, 'recordId')) ? '' : String(cell(raw, 'recordId')).trim(), name: String(cell(raw, 'name') || '').trim(),
     priceRaw: cell(raw, 'price'), contractRaw: cell(raw, 'contract'), uncondRaw: cell(raw, 'uncond'), manValRaw: cell(raw, 'manVal'), manDateRaw: cell(raw, 'manDate'),
-    curVal: parseMoney(cell(raw, 'curVal')), soldRaw: cell(raw, 'sold'), advisor: isBlank(cell(raw, 'advisor')) ? '' : String(cell(raw, 'advisor')).trim(),
+    curVal: parseMoney(cell(raw, 'curVal')), aiVal: parseMoney(cell(raw, 'aiVal')), soldRaw: cell(raw, 'sold'), advisor: isBlank(cell(raw, 'advisor')) ? '' : String(cell(raw, 'advisor')).trim(),
     lga: isBlank(cell(raw, 'lga')) ? '' : String(cell(raw, 'lga')).trim(), ptype: isBlank(cell(raw, 'ptype')) ? '' : String(cell(raw, 'ptype')).trim() };
   const row = { i, rec, addr: parseAddress(rec.name), notes: [], flags: [] };
   const price = parseMoney(rec.priceRaw), contract = parseDate(rec.contractRaw), uncond = parseDate(rec.uncondRaw);
@@ -645,7 +733,33 @@ function checkRegisters(row){
 /* the council (or capital) median at a month; usable = has a median on enough sales */
 function councilAt(row, t, m){ const r = S.forge.lga.get(councilKey(row.cn.state, row.cn.name) + '|' + t + '|' + m); return r || null; }
 const usable = r => !!(r && r.med12 > 0 && r.sales12 >= MIN_SALES);
-function compute(row){
+function compute(row){ indexRow(row); publish(row); return row.res; }
+/* What goes to HubSpot (research team, 2026-12-08): a manual appraisal that is still current stands as it is;
+   otherwise the average of the two valuations; with only one of the two, that one. A manual appraisal is
+   current when it is dated in or after the latest market month, the rows indexRow keeps at their base.
+   An older one is the base of the indexed value and is averaged like any other. [label in the CSV, on the row] */
+const PUB = { manual: ['Manual appraisal', 'Manual appraisal'], avg: ['Average of the indexed value and the AI value', 'Average'],
+  idx: ['Indexed value (no AI value)', 'Indexed only'], ai: ['AI value (not indexed)', 'AI only'] };
+function publish(row){
+  const x = row.res, ai = row.ai ? row.ai.value : null, v1 = x.status === 'indexed' || x.status === 'after' ? x.value : null;
+  Object.assign(x, { ai, v1, gap: null, gapPct: null, pub: null, pubSrc: '' });
+  if (x.status === 'sold') return;
+  if (ai == null) { if (S.aiOn) x.flags.push(['noai', 'No AI value for this property, so there is no second valuation to compare']); }
+  else if (v1 != null) { x.gap = ai - v1; x.gapPct = x.gap / v1; }
+  if (x.status === 'after' && row.base.src === 'Manual appraisal') { x.pub = v1; x.pubSrc = 'manual'; }
+  else if (v1 != null && ai != null) { x.pub = round1000((v1 + ai) / 2); x.pubSrc = 'avg'; }
+  else if (v1 != null) { x.pub = v1; x.pubSrc = 'idx'; }
+  else if (ai != null) { x.pub = round1000(ai); x.pubSrc = 'ai'; }
+}
+/* The research team's order: the biggest gap between the two valuations first. Rows whose manual appraisal
+   already stands come after the other gaps, and rows with no gap keep the file's order at the end. */
+function ranked(list){
+  if (!S.aiOn || S.sort === 'file') return list;
+  const k = S.sort === 'gapamt' ? 'gap' : 'gapPct';
+  const grp = r => r.res[k] == null ? 2 : r.res.pubSrc === 'manual' ? 1 : 0;
+  return list.slice().sort((a, b) => grp(a) - grp(b) || (grp(a) < 2 ? Math.abs(b.res[k]) - Math.abs(a.res[k]) : 0) || a.i - b.i);
+}
+function indexRow(row){
   const flags = row.flags.filter(f => ['noprice', 'nodate', 'regsold', 'regmis', 'dup', 'lgadiff'].includes(f[0]));
   const t = row.typeHand || row.typeAuto;
   const res = { status: null, why: '', value: null, t, flags, series: null };
@@ -693,8 +807,8 @@ const needsDv = row => row.res.status === 'fail' || (row.res.status === 'indexed
 const FLAG_CHIP = { sold: ['Sold', 'unk'], regsold: ['Register: sold', 'warn'], noprice: ['No price', 'bad'], nodate: ['No date', 'bad'], nosuburb: ['Suburb not matched', 'bad'],
   nocouncil: ['Council not found', 'bad'], fallback: ['Capital fallback', 'warn'], after: ['After latest data', 'info'], prehistory: ['Before 2018-07', 'bad'],
   large: ['Large move', 'warn'], typeinf: ['Type inferred', 'unk'], regmis: ['Register mismatch', 'warn'],
-  notype: ['No house/unit type', 'bad'], dup: ['Same address twice', 'warn'], lgadiff: ['Check council', 'warn'] };
-const REVIEW = f => f[0] !== 'typeinf';    /* "flagged" = any flag but an inferred type */
+  notype: ['No house/unit type', 'bad'], dup: ['Same address twice', 'warn'], lgadiff: ['Check council', 'warn'], noai: ['No AI value', 'unk'] };
+const REVIEW = f => f[0] !== 'typeinf' && f[0] !== 'noai';    /* "flagged" = any flag but an inferred type or a missing AI value */
 const resultText = row => { const r = row.res; return r.status === 'indexed' ? 'Indexed' + (r.series === 'capital' ? ' (capital-city fallback)' : '')
   : r.status === 'after' ? 'Kept at base value: ' + r.why : 'Not indexed: ' + r.why; };
 
@@ -714,6 +828,7 @@ async function run(){
     S.rows.forEach(r => { r.sub = matchSuburb(r); pickCouncil(r); checkRegisters(r); });
     await loadSeries(S.rows);
   } catch (e) { showErr('The market data could not be read: ' + (e.message || e)); renderMeta(); return; }
+  attachAi();
   S.rows.forEach(compute);
   renderMeta();
   $('#piResults').hidden = false;
@@ -723,9 +838,13 @@ async function run(){
 /* ═══ render ═════════════════════════════════════════════════════════════════ */
 function setMeta(html){ $('#piMeta').innerHTML = html; }
 function renderMeta(){
+  const A = S.ai, n = S.rows.length;
+  const ai = !n ? '' : A ? '<span>AI values: <b>' + esc(A.fileName) + '</b>, ' + A.hit + ' of ' + n + ' properties matched'
+      + [[A.all.filter(e => !e.used).length, 'not in the export'], [A.dup, 'repeats ignored'], [A.skip, 'rows with no value']].filter(p => p[0]).map(p => '; ' + p[1] + ': ' + p[0]).join('') + '</span>'
+    : S.aiOn ? '<span>AI values: <b>the export’s own column</b></span>' : '';
   setMeta('<span>Market data: <b>' + (S.latest ? esc(mLabel(S.latest)) : 'not loaded') + '</b> (Cotality Market Trends, council level, ' + esc(mLabel(FIRST_MONTH)) + ' on)</span>'
     + '<span>Sold Check register: <b>' + esc(S.reg.scMsg) + '</b></span><span>IRR register: <b>' + esc(S.reg.irrMsg) + '</b></span>'
-    + (S.fileName && S.rows.length ? '<span>File: <b>' + esc(S.fileName) + '</b>, ' + S.rows.length + ' rows</span>' : ''));
+    + (S.fileName && S.rows.length ? '<span>File: <b>' + esc(S.fileName) + '</b>, ' + S.rows.length + ' rows</span>' : '') + ai);
 }
 function showErr(msg){ $('#piErr').textContent = msg; $('#piErr').hidden = !msg; }
 function renderAll(){ renderStats(); renderTable(); }
@@ -739,17 +858,20 @@ function renderStats(){
   const cap = rs.filter(r => r.res.series === 'capital').length;
   $('#piWhy').innerHTML = (Object.keys(why).length ? '<b>Not indexed:</b> ' + Object.entries(why).sort((a, b) => b[1] - a[1]).map(([k, n]) => esc(k) + ' ' + n).join(' · ') : '<b>Every row was indexed.</b>')
     + (cap ? ' &nbsp;<b>Indexed on the capital-city fallback:</b> ' + cap : '') + ' &nbsp;Values are as at ' + esc(mLabel(S.latest)) + ' market data.';
+  if (S.aiOn) { const k = s => rs.filter(r => r.res.pubSrc === s).length;
+    $('#piWhy').innerHTML += '<br><b>To publish:</b> ' + [[k('manual'), 'manual appraisal'], [k('avg'), 'average of the two'], [k('idx'), 'indexed value only'], [k('ai'), 'AI value only'],
+      [rs.filter(r => r.res.pub == null && r.res.status !== 'sold').length, 'no value']].filter(p => p[0]).map(p => p[1] + ' ' + p[0]).join(' · '); }
 }
 function visible(){
   const q = S.q.trim().toLowerCase();
-  return S.rows.filter(r => {
+  return ranked(S.rows.filter(r => {
     const s = r.res.status;
     if (S.show === 'indexed' && s !== 'indexed') return false;
     if (S.show === 'not' && s === 'indexed') return false;
     if (S.show === 'dv' && !needsDv(r)) return false;
     if (S.show === 'flagged' && !r.res.flags.some(REVIEW)) return false;
     return !q || (r.rec.name + ' ' + r.rec.recordId + ' ' + (r.sub ? r.sub.name : '')).toLowerCase().includes(q);
-  });
+  }));
 }
 function chips(row){
   const seen = new Set();
@@ -763,19 +885,25 @@ function rowHtml(r){
   const council = x.series === 'capital' ? (x.l ? x.l.name + ' (capital)' : '') : (r.cn ? r.cn.name : '');
   const val = x.status === 'indexed' || x.status === 'after' ? '<b>' + money(x.value) + '</b>' : '<span class="pi-dash">—</span>';
   const ch = x.change == null ? '<span class="pi-dash">—</span>' : '<span class="' + (x.change >= 0 ? 'pi-pos' : 'pi-neg') + '">' + pct(x.change) + '</span>';
+  const dash = '<span class="pi-dash">—</span>';
+  /* the second valuation, the gap between the two, and what will be published: shown once any row has an AI value */
+  const two = !S.aiOn ? '' : '<td class="num">' + (x.ai != null ? money(x.ai) : dash) + '</td>'
+    + '<td class="num">' + (x.gap == null ? dash : pct(x.gapPct) + '<span class="sub">' + (x.gap > 0 ? '+' : '') + money(x.gap) + '</span>') + '</td>'
+    + '<td class="num">' + (x.pub == null ? dash : '<b>' + money(x.pub) + '</b><span class="sub">' + esc(PUB[x.pubSrc][1]) + '</span>') + '</td>';
   return '<tr data-i="' + r.i + '"><td class="addr">' + esc(r.rec.name || '(no address)') + '<span class="sub">' + esc(where) + (r.rec.recordId ? ' · ID ' + esc(r.rec.recordId) : '') + '</span></td>'
     + '<td><button type="button" class="pi-type' + (r.typeHand ? ' hand' : '') + '" data-flip="' + r.i + '" title="Switch house / unit (' + esc(r.typeHand ? 'set by hand' : r.typeWhy) + ')">' + typeLabel(r) + '</button></td>'
     + '<td>' + (council ? esc(council) : '<span class="pi-dash">—</span>') + '</td>'
     + '<td class="num">' + (r.base ? money(r.base.value) + '<span class="sub">' + esc(r.base.src === 'Manual appraisal' ? 'Appraisal' : 'Purchase') + ' · ' + esc(mLabel(r.baseMonth)) + '</span>' : '<span class="pi-dash">—</span>') + '</td>'
     + '<td class="num">' + ch + '</td>'
-    + '<td class="num">' + val + '<span class="sub">' + esc(x.status === 'indexed' ? 'as at ' + mLabel(S.latest) : x.status === 'after' ? 'base kept' : x.why) + '</span></td>'
+    + '<td class="num">' + val + '<span class="sub">' + esc(x.status === 'indexed' ? 'as at ' + mLabel(S.latest) : x.status === 'after' ? 'base kept' : x.why) + '</span></td>' + two
     + '<td class="num">' + (r.rec.curVal > 0 ? money(r.rec.curVal) : '<span class="pi-dash">—</span>') + '</td>'
     + '<td class="flags">' + chips(r) + '</td></tr>';
 }
 function renderTable(){
   const list = visible();
+  $('#fSortWrap').hidden = !S.aiOn;
   $('#piCount').innerHTML = '<span><b>' + list.length + '</b> of ' + S.rows.length + ' rows shown. Click a row to see how its value was worked out.</span>';
-  $('#piWrap').innerHTML = list.length ? '<table class="pi"><thead><tr><th>Property</th><th>Type</th><th>Council</th><th class="num">Base</th><th class="num">Change</th><th class="num">Indexed value</th><th class="num">HubSpot now</th><th>Flags</th></tr></thead><tbody>'
+  $('#piWrap').innerHTML = list.length ? '<table class="pi"><thead><tr><th>Property</th><th>Type</th><th>Council</th><th class="num">Base</th><th class="num">Change</th><th class="num">Indexed value</th>' + (S.aiOn ? '<th class="num">AI value</th><th class="num">Gap</th><th class="num">To publish</th>' : '') + '<th class="num">HubSpot now</th><th>Flags</th></tr></thead><tbody>'
     + list.map(rowHtml).join('') + '</tbody></table>' : '<div class="pi-empty">No rows match.</div>';
 }
 
@@ -792,7 +920,10 @@ function explain(i){
   const x = row.res, L = S.latest, a = row.addr;
   $('#drTitle').textContent = row.rec.name || '(no address)';
   $('#drSub').textContent = (row.rec.recordId ? 'Record ID ' + row.rec.recordId : 'No record ID') + (row.rec.advisor ? ' · ' + row.rec.advisor : '');
-  let h = sec('Result', '<div class="pi-big">' + (x.value != null ? money(x.value) : '—') + '<small>' + esc(resultText(row)) + (x.value != null ? ' · as at ' + esc(mLabel(L)) + ' market data' : '') + '</small></div>');
+  let h = !S.aiOn ? '' : sec('Value to publish', '<div class="pi-big">' + (x.pub != null ? money(x.pub) : '—') + '<small>' + esc(x.pub != null ? PUB[x.pubSrc][0] : x.status === 'sold' ? 'Sold: nothing to publish' : 'No indexed value and no AI value') + '</small></div>'
+    + (x.ai != null ? '<div style="margin-top:8px">' + kv([['Indexed value', x.v1 != null ? money(x.v1) : ''], ['AI value', money(x.ai) + ' <span class="pi-dash">(' + esc(row.ai.by) + ')</span>'],
+      x.gap != null && ['Gap', (x.gap > 0 ? '+' : '') + money(x.gap) + ' (' + pct(x.gapPct) + ' of the indexed value)']]) + '</div>' : ''));
+  h += sec('Result', '<div class="pi-big">' + (x.value != null ? money(x.value) : '—') + '<small>' + esc(resultText(row)) + (x.value != null ? ' · as at ' + esc(mLabel(L)) + ' market data' : '') + '</small></div>');
   h += sec('Base', row.base ? kv([['Base value', money(row.base.value)], ['Where from', esc(row.base.src) + ', ' + esc(row.base.dateSrc) + ' ' + esc(row.base.date)], ['Base month', esc(mLabel(row.baseMonth))]])
     + (row.notes.length ? '<ul class="pi-flagl" style="margin-top:8px">' + row.notes.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul>' : '')
     : '<div class="pi-calc">No base: ' + esc(!row.price ? 'the row has no usable purchase price' : 'the row has no usable contract or unconditional date') + ' and no dated manual appraisal.</div>');
@@ -843,11 +974,13 @@ function flip(i){
 }
 
 /* ═══ downloads ═════════════════════════════════════════════════════════════ */
-const CSV_COLS = ['Record ID', 'Name', 'Indexed Value', 'Result', 'Market Data As At', 'Base Value', 'Base Source', 'Base Date', 'Base Month', 'Property Type', 'Type Source',
+/* Value To Publish is the column to import; the two valuations behind it follow */
+const CSV_COLS = ['Record ID', 'Name', 'Value To Publish', 'Value Source', 'Indexed Value', 'AI Value', 'Gap', 'Gap %', 'Result', 'Market Data As At', 'Base Value', 'Base Source', 'Base Date', 'Base Month', 'Property Type', 'Type Source',
   'Council', 'Council Source', 'Series Used', 'Median At Base Month', 'Median At Latest Month', 'Index Ratio', 'Change %', 'Previous HubSpot Value', 'Needs Desktop Valuation', 'Flags', 'Advisor'];
 function csvRow(r){
   const x = r.res, idx = x.status === 'indexed', untyped = r.noType && !r.typeHand;
-  return [r.rec.recordId, r.rec.name, x.value != null ? x.value : '', resultText(r), monthEnd(S.latest),
+  return [r.rec.recordId, r.rec.name, x.pub != null ? x.pub : '', x.pub != null ? PUB[x.pubSrc][0] : '', x.value != null ? x.value : '',
+    x.ai != null ? x.ai : '', x.gap != null ? x.gap : '', x.gapPct != null ? +(x.gapPct * 100).toFixed(2) : '', resultText(r), monthEnd(S.latest),
     r.base ? r.base.value : '', r.base ? r.base.src : '', r.base ? r.base.date : '', r.baseMonth || '', untyped ? '' : TYPE_NAME[x.t],
     r.typeHand ? 'set by hand' : untyped ? '' : r.typeSrc === 'address' ? 'inferred from the address' : r.typeWhy.replace(/^from the /, ''),
     r.cn ? r.cn.name : '', r.cn ? (r.cn.src === 'file' ? 'export’s LGA column' : 'suburb’s council') : '', idx ? (x.series === 'capital' ? x.l.name + ' capital-city series (fallback)' : 'Council') : '',
@@ -899,7 +1032,7 @@ const X = { ink: 'FF171B24', gray: 'FF63666A', rule: 'FFD9D9D6', white: 'FFFFFFF
 const xfont = (size, bold, argb) => ({ name: 'Arial', size, bold: !!bold, color: { argb: argb || X.ink } });
 const DV_FMT = { money: '$#,##0', pct: '+0.0%;-0.0%;0.0%', date: 'd mmm yyyy' };
 const dvWhy = r => r.res.status === 'indexed' ? 'Too few council sales: indexed on the ' + r.res.l.name + ' capital-city series' : r.res.why.charAt(0).toUpperCase() + r.res.why.slice(1);
-/* h: heading · w: width · t: id | money | pct | date (else text) · wrap · b: bold · opt: left out when no row has one */
+/* h: heading · w: width · t: id | money | pct | date (else text) · wrap · b: bold · opt: left out when no row has one · on: left out unless it says yes */
 const XC = {
   id: { h: 'Record ID', w: 15, t: 'id', v: r => r.rec.recordId },
   name: { h: 'Property', w: 50, wrap: true, b: true, v: r => r.rec.name },
@@ -910,6 +1043,11 @@ const XC = {
   baseDate: { h: 'Base date', w: 13, t: 'date', v: r => r.base ? r.base.date : null },
   change: { h: 'Change', w: 10, t: 'pct', opt: true, v: r => r.res.status === 'indexed' ? r.res.change : null },
   hub: { h: 'HubSpot value now', w: 15, t: 'money', opt: true, v: r => r.rec.curVal > 0 ? r.rec.curVal : null },
+  /* the second valuation, and what will be published: only once any row has an AI value */
+  ai: { h: 'AI value', w: 14, t: 'money', opt: true, v: r => r.res.ai },
+  gap: { h: 'Gap', w: 10, t: 'pct', opt: true, v: r => r.res.gapPct },
+  pub: { h: 'Value to publish', w: 16, t: 'money', b: true, on: () => S.aiOn, v: r => r.res.pub },
+  pubSrc: { h: 'Value source', w: 26, wrap: true, on: () => S.aiOn, v: r => r.res.pub != null ? PUB[r.res.pubSrc][0] : '' },
   /* the flags, one a line, less the ones that only say the result again */
   notes: { h: 'Notes', w: 50, wrap: true, opt: true, v: r => r.res.flags.filter(f => !['typeinf', 'notype', 'prehistory', 'after'].includes(f[0])).map(f => f[1]).filter(t => t.toLowerCase() !== r.res.why.toLowerCase()).join('\n') },
   advisor: { h: 'Advisor', w: 18, wrap: true, opt: true, v: r => r.rec.advisor },
@@ -919,12 +1057,13 @@ const XC = {
 const XL = {
   dv: { file: 'desktop-valuations', sheet: 'Desktop valuations', title: 'Desktop valuation list', rows: () => S.rows.filter(needsDv),
     cols: [XC.id, XC.name, XC.council, XC.type, { h: 'Why it needs a valuation', w: 34, wrap: true, v: dvWhy }, XC.base, XC.baseFrom, XC.baseDate,
-      { h: 'Indexed value (capital-city series)', w: 17, t: 'money', opt: true, v: r => r.res.value }, XC.change, XC.hub, XC.notes, XC.advisor],
+      { h: 'Indexed value (capital-city series)', w: 17, t: 'money', opt: true, v: r => r.res.value }, XC.change, XC.ai, XC.hub, XC.notes, XC.advisor],
     sub: rows => rows.length + (rows.length === 1 ? ' property' : ' properties'),
     note: 'On this list: properties the tool did not index, and properties indexed on a capital-city series because their council had too few sales. Base value is the purchase price, or a newer manual appraisal.' },
-  all: { file: 'results', sheet: 'Indexed values', title: 'Portfolio indexation', rows: () => S.rows,
+  all: { file: 'results', sheet: 'Indexed values', title: 'Portfolio indexation', rows: () => ranked(S.rows),      /* in the Order on screen: the review list */
     cols: [XC.id, XC.name, XC.council, XC.type, { h: 'Result', w: 36, wrap: true, v: resultText }, XC.base, XC.baseFrom, XC.baseDate,
-      { h: 'Indexed value', w: 15, t: 'money', b: true, v: r => r.res.value }, XC.change, XC.hub, XC.notes, XC.advisor],
+      { h: 'Indexed value', w: 15, t: 'money', b: true, v: r => r.res.value }, XC.change, XC.ai, XC.gap, XC.pub, XC.pubSrc, XC.hub, XC.notes, XC.advisor],
+    note2: 'Gap = the AI value less the indexed value, as a share of the indexed value. Value to publish = a manual appraisal dated in or after the latest market month; otherwise the average of the indexed value and the AI value, rounded to the nearest $1,000; with only one of the two, that one.',
     sub: rows => { const n = s => rows.filter(r => r.res.status === s).length;
       return [[rows.length, rows.length === 1 ? 'property' : 'properties'], [n('indexed'), 'indexed'], [n('after'), 'kept at base'], [n('sold'), 'sold'], [n('fail'), 'not indexed']]
         .filter((p, i) => !i || p[0]).map(p => p[0].toLocaleString('en-AU') + ' ' + p[1]).join(' · '); },
@@ -945,7 +1084,7 @@ function dvLines(text, w, bold){
     return n + k; }, 0);
 }
 function listWorkbook(L, rows, logo){
-  const cols = L.cols.filter(c => !c.opt || rows.some(r => !isBlank(c.v(r)))), H0 = 5, d = new Date();
+  const cols = L.cols.filter(c => (!c.on || c.on()) && (!c.opt || rows.some(r => !isBlank(c.v(r))))), H0 = 5, d = new Date();
   const wb = new ExcelJS.Workbook(); wb.creator = wb.company = 'Performance Property'; wb.created = d;
   const ws = wb.addWorksheet(L.sheet, { properties: { tabColor: { argb: X.teal } }, views: [{ state: 'frozen', xSplit: 2, ySplit: H0, showGridLines: false }] });
   /* the ID column fits the longest ID: a number too wide for its column shows as ##### */
@@ -977,7 +1116,7 @@ function listWorkbook(L, rows, logo){
     });
     row.height = lines * 13 + 7;
   });
-  Object.assign(ws.getCell(H0 + rows.length + 2, 1), { font: xfont(9, false, X.gray), value: L.note });
+  Object.assign(ws.getCell(H0 + rows.length + 2, 1), { font: xfont(9, false, X.gray), value: L.note + (L.note2 && S.aiOn ? ' ' + L.note2 : '') });
   Object.assign(ws.pageSetup, { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: H0 + ':' + H0,
     margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.55, header: 0.25, footer: 0.25 } });
   ws.headerFooter.oddFooter = '&L&8Performance Property · Portfolio Indexation · ' + L.title.toLowerCase() + '&R&8Page &P of &N';
@@ -995,7 +1134,7 @@ async function downloadXlsx(L, btn){
   btn.disabled = false;
 }
 function clearAll(){
-  S.fileName = ''; S.head = []; S.body = []; S.rows = []; S.map = {};
+  S.fileName = ''; S.head = []; S.body = []; S.rows = []; S.map = {}; S.ai = S.aiPick = null; S.aiOn = false;
   $('#piResults').hidden = true; $('#piMap').hidden = true; $('#piWrap').innerHTML = ''; showDrawer(false); showErr(''); renderMeta();
 }
 
@@ -1017,6 +1156,9 @@ function wire(){
   $('#btnCsv').addEventListener('click', () => download(S.rows, 'portfolio-indexation-hubspot'));
   $('#btnDv').addEventListener('click', e => downloadXlsx(XL.dv, e.currentTarget));
   $('#btnXl').addEventListener('click', e => downloadXlsx(XL.all, e.currentTarget));
+  $('#btnAi').addEventListener('click', () => $('#piAiFile').click());
+  $('#piAiFile').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; if (f) readAiFile(f); });
+  $('#fSort').addEventListener('change', e => { S.sort = e.target.value; renderTable(); });
   $('#btnCols').addEventListener('click', () => renderMap(false));
   $('#btnClear').addEventListener('click', clearAll);
   $('#drClose').addEventListener('click', () => showDrawer(false));
