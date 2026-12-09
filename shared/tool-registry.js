@@ -31,6 +31,8 @@
        left under 'vault', a group holding this key would be shown the Vault
        icon (ppSectionAllowed) with nothing behind it. */
     'data-extractor':   { sec: 'analytics', file: 'data-extractor.html',         label: 'Data Extractor' },
+    /* Performance (2026-12-09): rolling + exited positions, open to every staff member (mig 138 adds it to company_baseline) */
+    'performance':      { sec: 'analytics', file: 'performance.html',            label: 'Performance' },
     /* vault */
     /* `linkOpen` (2026-11-19): a deck slide links to this page (the picture and "Open the tool"), and whoever
        is shown the deck must be able to follow the link. The group gate in auth-gate.js lets the page load for any
@@ -122,7 +124,8 @@
   var DEFAULT_BASELINE = ['clock', 'runway-demand',
     'documents', 'online-reports', 'research-reports',
     'present-new', 'present-company', 'present-mine', 'present-library',
-    'arena', 'arena-typing', 'arena-chess', 'arena-scrabble', 'arena-skribbl', 'arena-sudoku'];
+    'arena', 'arena-typing', 'arena-chess', 'arena-scrabble', 'arena-skribbl', 'arena-sudoku',
+    'performance'];
   /* Was ['scorecards'] — emptied 2026-08-24 with the People & Culture section.
      The 'leads' tier is already retired (mig 089), so this list now has no
      members at all; kept as the hook the resolver still reads. */
