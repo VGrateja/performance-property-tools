@@ -1,0 +1,176 @@
+# Valuation Engine — architecture proposal (DRAFT, not built, pending Van sign-off)
+
+Status: **proposal only**. Nothing in this doc is built. No migration has been applied, no
+tool page exists yet. This is the design to raise with Van before any code is written, per
+CLAUDE.md's "challenge before building" + public-repo client-data rules.
+
+## 1. What this is
+
+A hub tool (`tools/valuation-engine.html`, dev-tier gated) that gives staff the same
+capability as the existing local "Valuation Engine Control Center" (a Streamlit app in the
+separate `valuation-automation` repo, Ian's machine) — monitor and **trigger** the property
+appraisal pipeline (RP Data/PriceFinder comp scraping, price calc, HubSpot sync) — without
+requiring Ian to be logged into his machine, and without losing any current capability.
+
+## 2. Why this isn't a normal port (recap)
+
+- The hub is static (GitHub Pages, no server, no Python). It cannot itself run Playwright or
+  drive a browser.
+- The valuation pipeline's real output (addresses, appraisal values) is real client data.
+  This repo is public.
+- Triggering a scrape from any signed-in user's browser would mean that browser reaching a
+  process on a specific machine — needs a queue + runner, not a direct call.
+
+## 3. Prior art already in this repo — read before deciding
+
+`tools/sold-check.html` / `docs/SOLD_CHECK.md` already automates "read RP Data, write
+Supabase, person verifies." It deliberately does **not** run as an unattended service:
+
+- **Primary path:** a bookmarklet the staff member runs themselves, signed into RP Data as
+  themselves, in their own browser. Nothing persists outside that browser until they upload
+  results. Uses that person's own licensed seat.
+- **Secondary (bulk/no RP-Data-login) path:** a manually-run session (today: a Claude session
+  on Van's machine) that searches only **public** real-estate sites — realestate.com.au,
+  domain.com.au, onthehouse.com.au — specifically so it never needs an RP Data login at all.
+- The doc states the reason: RP Data is a **per-seat paid plan**; every automated check
+  "counts as a property view on your RP Data plan." Unattended bulk automation against RP
+  Data was a deliberate non-choice here.
+
+**What this means for this proposal:** the architecture below (one shared login, unattended,
+always-on) is a different and more exposed shape than Sold Check's. It may still be the right
+call for valuation (different data source agreement, different volume), but it's a real
+licensing/ToS question for Van to weigh — not something to assume away because the
+`valuation-automation` project already does it today on Ian's own personal machine/seat.
+
+## 4. Proposed architecture (what was asked for: live trigger, multi-user, main Supabase project, dev-tier only)
+
+```
+┌─────────────────────┐        ┌──────────────────────────┐        ┌───────────────────────────┐
+│ tools/               │  write │ public.valuation_jobs     │  poll  │ Runner agent              │
+│ valuation-engine.html│ ─────► │ (Supabase, main project) │ ◄───── │ (always-on machine,        │
+│ dev-tier / tool_roles│ ◄───── │ + valuation_job_events    │ ─────► │ Windows Task, runs         │
+│ Realtime subscribe   │ status │ (RLS: operator-only)      │ write  │ "whether user logged on    │
+└─────────────────────┘        └──────────────────────────┘        │ or not")                  │
+                                                                      │  - existing Python        │
+                                                                      │    pipeline scripts       │
+                                                                      │    (valuation-automation  │
+                                                                      │    repo, unchanged)       │
+                                                                      │  - persistent debug       │
+                                                                      │    Chrome (CDP), RP Data  │
+                                                                      │    + PriceFinder login    │
+                                                                      └───────────────────────────┘
+```
+
+### 4.1 Hub tool — `tools/valuation-engine.html`
+
+- Copy the OS chrome boot path from an existing tool (per ONBOARDING §7): `shared/os-chrome.js`
+  + `shared/os-theme.css`, section = `analytics` or a new section — TBD with Van.
+- Gate: dev tier **or** a per-tool grant, same pattern as Scorecards
+  (`scorecard_can_write() = is_writer() OR has_tool_role('scorecards')`). This is the fix for
+  "colleagues other than Van must be able to use it" — today **only Van is `dev` tier**, so
+  without the tool-scoped grant, this feature would be Van-only in practice. Recommend:
+  `valuation_engine_can_operate() = current_tier() = 'dev' OR has_tool_role('valuation-engine')`,
+  and Van grants specific colleagues `valuation-engine:editor` from the existing Roles panel —
+  no new UI needed, it's the same mechanism Scorecards already uses.
+- UI: a queue/status view (jobs + their state, counts, last-run time) + a "New job" form
+  (address or batch parameters) that inserts a row into `valuation_jobs`. Live updates via
+  Supabase Realtime (same pattern as `cadence.html`).
+- Viewer vs Editor: Viewer sees status only; Editor (operator) can submit/cancel jobs — mirrors
+  the Sold Check Viewer/Editor split.
+
+### 4.2 Supabase schema (illustrative only — NOT a migration file yet)
+
+```sql
+-- supabase/migrations/NNN_valuation_engine.sql (future — Van applies after sign-off)
+
+create table public.valuation_jobs (
+  id uuid primary key default gen_random_uuid(),
+  created_at timestamptz not null default now(),
+  requested_by uuid references public.profiles(id),
+  job_type text not null check (job_type in ('single_address', 'batch_phase', 'hubspot_resync')),
+  params jsonb not null default '{}',       -- e.g. {"address": "..."} or {"phase": 3}
+  status text not null default 'pending'
+    check (status in ('pending','claimed','running','succeeded','failed','cancelled')),
+  claimed_by text,                          -- runner hostname/identifier
+  claimed_at timestamptz,
+  started_at timestamptz,
+  finished_at timestamptz,
+  result jsonb,                             -- summary only: counts, computed price, no raw PII beyond what's already in HubSpot
+  error text
+);
+
+create table public.valuation_job_events (
+  id bigint generated always as identity primary key,
+  job_id uuid not null references public.valuation_jobs(id) on delete cascade,
+  at timestamptz not null default now(),
+  message text not null                     -- one line of progress, e.g. "Chunk done: 20/1133"
+);
+
+-- RLS: operator-gated (dev tier or tool_roles grant), mirrors scorecards pattern
+alter table public.valuation_jobs enable row level security;
+alter table public.valuation_job_events enable row level security;
+-- policies: select for any signed-in staff (status visibility); insert/update only
+-- valuation_engine_can_operate(); never a client-side check, enforced in Postgres.
+```
+
+Open question for Van: does `result`/the job queue ever need to hold an **address** or a
+**dollar figure**? If yes, that's real client data living in the hub's main Supabase project
+for the first time — worth him hearing explicitly, even though this proposal answers "main
+project" per Ian's direction. Recommend keeping `params`/`result` to record IDs + aggregate
+counts where possible, and let the hub tool resolve a record ID to an address via a
+**HubSpot link-out** rather than storing the address itself in Supabase.
+
+### 4.3 Runner agent (always-on machine, not tied to any one person's login)
+
+- A thin Python wrapper around the **existing, unchanged** `valuation-automation` scripts
+  (`run_full_profiles.py`-style chunk runners, `phase3_scrape.py`, etc.): poll
+  `valuation_jobs` for `status='pending'`, claim one (`status='claimed'`, `claimed_by=<hostname>`),
+  run it, append progress to `valuation_job_events`, set `succeeded`/`failed` + `result`/`error`.
+- Installed as a **Windows Scheduled Task** set to "Run whether user is logged on or not" (or
+  a proper Windows Service) on one dedicated always-on machine — this is what decouples
+  execution from Ian's personal Windows session. Any machine works as long as it: (a) stays
+  powered on, (b) has the debug Chrome profile with RP Data/PriceFinder logged in, (c) runs
+  the poller.
+- Auth: service-role Supabase key, kept in that machine's local `.env` only — never committed,
+  never in the hub's browser code (same rule as every other script in this repo).
+
+### 4.4 The one irreducible manual step
+
+RP Data/PriceFinder sessions expire periodically and need a real person to type credentials
+into that machine's browser — confirmed repeatedly in the `valuation-automation` work.
+Credential auto-fill will not be built (hard no, not a design choice). This step:
+
+- Doesn't have to be Ian — anyone with RP Data/PriceFinder access and remote-desktop (or
+  physical) access to the runner machine can clear it.
+- Needs an owner decided now (you, a rotation, or "whoever notices a job is stuck") so it
+  isn't a surprise during a real outage.
+- The hub tool should surface this clearly: a job stuck in `claimed`/`running` past some
+  threshold with no event updates should show "needs manual login check" rather than silently
+  hang.
+
+## 5. Decided (Ian, 2026-12-09)
+
+- **Runner machine:** Ian's current laptop (the same machine already running the
+  `valuation-automation` pipeline and the debug Chrome/RP Data/PriceFinder session). Not a
+  separate dedicated box for v1.
+- **Owner of the manual re-login step:** Ian (primary). No rotation for now.
+- **Address/value storage:** `valuation_jobs`/`valuation_job_events` store a **HubSpot record
+  ID** for single-address jobs, never a raw address or dollar figure. The runner (which
+  already holds a HubSpot token for the existing pipeline) resolves the record ID to an
+  address itself; the hub UI link-outs to HubSpot rather than displaying the address inline.
+
+## 6. Still open for Van (surface via the PR, not a pre-build gate)
+
+1. **RP Data licensing/ToS** — is unattended, shared-login automation against RP Data
+   acceptable, given Sold Check deliberately avoided this shape? (§3)
+2. **Section placement** in the hub (`analytics`? a new section?) and tool key name — proposing
+   `valuation-engine` / section `analytics` unless Van prefers otherwise.
+3. **Rollout size** — shipping schema + status view + triggering together in one PR (small
+   enough as one tool, per the "sold-check" precedent which also shipped tables + tool +
+   scripts together).
+
+## 7. Changelog
+
+- 2026-12-09 — Initial proposal drafted (Ian + Claude).
+- 2026-12-09 — Runner machine, owner, and address-storage decisions made by Ian. Proceeding to
+  build on branch `ian/valuation-engine`.
