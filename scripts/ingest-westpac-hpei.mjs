@@ -9,8 +9,11 @@
 //   "Westpac–MI Consumer Sentiment Bulletin" PDF is served publicly from
 //   Westpac's own library with no login — a plain server GET returns 200 — and
 //   its summary table carries the national index as TEXT, so it can be parsed.
-//   The STATE series (the VIC index that B/S page 31 charts) is NOT in the free
-//   bulletin; that stays on the Sentiment card as a manual/CSV series.
+//   VICTORIA (the index B/S page 31 charts) has no table in the bulletin, but
+//   its commentary prints Victoria's level or monthly change in most months.
+//   Since 2026-12-10 this script reads that too — see westpac-vic-hpei.mjs for
+//   what is read, the time-to-buy trap and the chaining rules. A month it
+//   cannot read stays on the Sentiment card for a person.
 //
 // WHERE THE FILE LIVES — the filename embeds the RELEASE DATE, so it cannot be
 // built from the month alone; we probe the weekdays of the month, Tuesdays
@@ -44,6 +47,12 @@
 // The survey month is the release month (the 9-Jun-2026 bulletin reports June).
 // Status → forge_data_status data_key 'hpei_national' (its own card in Forge).
 // Upsert-only. Dry-run by DEFAULT; --write upserts.
+// Victoria goes to the same lineage under region_slug='st-vic' (the series the
+// Sentiment card's form writes), as a whole number, and ONLY for a month the
+// store does not already hold: a hand-entered month is never overwritten, and
+// typing a month into the card overwrites what this wrote. Storing a month
+// stamps forge_data_status 'sentiment_manual', so that card's clock runs from
+// the last month anybody — or this — entered.
 //
 //   node scripts/ingest-westpac-hpei.mjs                      # latest months, dry
 //   node scripts/ingest-westpac-hpei.mjs --write              # what GATHER runs
@@ -54,10 +63,14 @@
 // Default range: from the month AFTER the newest stored national monthly row
 // (floor 2023-01 when there is none) to the current month, always re-reading
 // the last two months so a late release is caught the following run.
+// Victoria is read over the last VIC_WINDOW months each default run (a level
+// printed up to three months away can then be chained); with --month, --from
+// or --to it is read over that range only.
 // =============================================================================
 import { createClient } from '@supabase/supabase-js';
 import { readFileSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { readVicHpei, chainVicHpei } from './westpac-vic-hpei.mjs';
 
 /* pdf-parse's index.js runs a self-test that reads a fixture file when it is
    not `require`d from another CJS module — under ESM that throws ENOENT. The
@@ -80,6 +93,7 @@ const URL_SB = process.env.SUPABASE_URL || 'https://cannojsxduvlewimwoxa.supabas
 const KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0 Safari/537.36';
 const SOURCE = 'wmi', REGION = 'australia', METRIC = 'house_price_expectations', FREQ = 'M';
+const VIC_REGION = 'st-vic', VIC_WINDOW = 6;
 
 const ym = (d) => d.toISOString().slice(0, 7);
 const pad = (n) => String(n).padStart(2, '0');
@@ -172,12 +186,20 @@ else {
 }
 console.log(`Westpac–MI House Price Expectations Index — national, monthly  (${months[0]} → ${months[months.length - 1]}, ${months.length} month${months.length === 1 ? '' : 's'})`);
 
+const lastMonth = months[months.length - 1];
+const vicMonths = (ONLY_MONTH || FROM || TO) ? months : monthsBetween(addMonths(lastMonth, 1 - VIC_WINDOW), lastMonth);
+const nationalMonths = new Set(months);
+const vicRead = new Map(), vicNoBulletin = [];   // month → what the bulletin says about Victoria
+
 const out = [], missing = [], rejected = [];
-for (const month of months) {
+for (const month of [...new Set([...vicMonths, ...months])].sort()) {
+  const national = nationalMonths.has(month);
   const found = ONLY_URL ? { url: ONLY_URL, buf: await fetchPdf(ONLY_URL) } : await discover(month);
-  if (!found || !found.buf) { missing.push(month); console.log(`  ${month}   — no bulletin found on any known path`); continue; }
+  if (!found || !found.buf) { vicNoBulletin.push(month); if (national) { missing.push(month); console.log(`  ${month}   — no bulletin found on any known path`); } continue; }
   let text = '';
-  try { text = (await pdfParse(found.buf)).text || ''; } catch (e) { rejected.push(month + ' (pdf unreadable: ' + String(e.message).slice(0, 60) + ')'); continue; }
+  try { text = (await pdfParse(found.buf)).text || ''; } catch (e) { vicNoBulletin.push(month); if (national) rejected.push(month + ' (pdf unreadable: ' + String(e.message).slice(0, 60) + ')'); continue; }
+  vicRead.set(month, readVicHpei(text));
+  if (!national) continue;
   const p = parseHpei(text);
   const rel = found.url.match(/er(\d{4})(\d{2})(\d{2})/); const relDate = rel ? `${rel[1]}-${rel[2]}-${rel[3]}` : '?';
   if (!p.ok) { rejected.push(month + ' — ' + p.why); console.log(`  ${month}   ✗ ${p.why}`); continue; }
@@ -227,6 +249,52 @@ if (out.length && !WRITE) {
       }, { onConflict: 'data_key' });
       if (sErr) console.warn('  (forge_data_status not updated? ' + sErr.message + ')');
       console.log('\n✓ Upserted ' + out.length + ' house-price-expectations rows (national, monthly).');
+    }
+  }
+}
+
+/* ── Victoria — read from the same bulletins (westpac-vic-hpei.mjs) ────── */
+const vicStored = new Map();
+if (sb) {
+  const { data, error } = await sb.from('rdp_raw_series').select('period,value').eq('source', SOURCE).eq('region_slug', VIC_REGION)
+    .eq('metric', METRIC).eq('freq', FREQ).gte('period', addMonths(vicMonths[0], -1) + '-01');
+  if (error) console.warn('  (Victoria: the stored series could not be read — ' + error.message + ')');
+  for (const r of data || []) vicStored.set(String(r.period).slice(0, 7), Number(r.value));
+}
+const vic = chainVicHpei(vicMonths, vicRead, vicStored);
+const vicRows = [], vicNotes = [], vicBlank = [];
+console.log(`\nVictoria — from the bulletin's commentary  (${vicMonths[0]} → ${vicMonths[vicMonths.length - 1]})`);
+for (const month of vicMonths) {
+  const r = vicRead.get(month), lv = vic.levels.get(month), had = vicStored.get(month), bad = vic.rejected.find(x => x.month === month);
+  const said = vicNoBulletin.includes(month) ? 'no bulletin' : !r ? 'nothing printed for Victoria' : (r.level == null ? `printed ${r.pct > 0 ? '+' : ''}${r.pct}% only` : r.pct == null ? `printed ${r.level} on its own` : `printed ${r.level} (${r.pct > 0 ? '+' : ''}${r.pct}%)`);
+  const value = lv ? (lv.steps ? Math.round(lv.value) : lv.value) : null;
+  const how = !lv ? '' : lv.steps ? `  → ${value} worked ${lv.how === 'back' ? 'back' : 'forward'} from ${lv.from} (${lv.steps} step${lv.steps === 1 ? '' : 's'} from a printed level; ${lv.value.toFixed(1)} before rounding)` : `  → ${value}`;
+  let verdict;
+  if (bad) verdict = '✗ not stored: ' + bad.why;
+  else if (value == null) { verdict = had != null ? `in the store: ${had}` : '— left blank'; if (had == null && !vicNoBulletin.includes(month)) vicBlank.push(month); }
+  else if (had == null) { verdict = sb ? 'NEW' : 'store not read'; vicRows.push({ source: SOURCE, region_slug: VIC_REGION, metric: METRIC, freq: FREQ, period: month + '-01', value }); vicNotes.push(month + (lv.steps ? ' worked ' + lv.how : r.pct == null ? ' printed alone' : ' printed')); }
+  else verdict = Math.abs(had - value) <= (lv.steps ? 2 : 0.5) ? `agrees with the store (${had})` : `DIFFERS from the store (${had}) — left as stored`;
+  console.log(`  ${month}   ${said}${how}   ${verdict}`);
+}
+if (vicBlank.length) console.log('  No figure for ' + vicBlank.join(', ') + ' — enter by hand on the Sentiment card if you have it.');
+
+if (vicRows.length && !WRITE) {
+  console.log(`\nDry run — ${vicRows.length} Victoria month(s) not written. Re-run with --write to store them.`);
+} else if (vicRows.length) {
+  if (!sb) { console.error('Missing SUPABASE_SERVICE_ROLE_KEY in .env'); process.exitCode = 1; }
+  else {
+    const { error } = await sb.from('rdp_raw_series').upsert(vicRows, { onConflict: 'source,region_slug,metric,freq,period' });
+    if (error) { console.error('Victoria upsert failed: ' + error.message); process.exitCode = 1; }
+    else {
+      const now = new Date().toISOString();
+      const { error: sErr } = await sb.from('forge_data_status').upsert({
+        data_key: 'sentiment_manual', label: 'Business & House Price Sentiment',
+        source: 'Westpac–Melbourne Institute — VIC House Price Expectations (read from the bulletin by ingest-westpac-hpei; hand entry for the months it does not print)',
+        status: 'ok', message: ('last entry ' + vicRows[vicRows.length - 1].period.slice(0, 7) + ' (VIC, from the bulletin: ' + vicNotes.join(', ') + ')' + (vicBlank.length ? ' · no figure for ' + vicBlank.join(', ') : '')).slice(0, 300),
+        last_run_at: now, last_ok_at: now, updated_at: now,
+      }, { onConflict: 'data_key' });
+      if (sErr) console.warn('  (forge_data_status not updated? ' + sErr.message + ')');
+      console.log('\n✓ Stored ' + vicRows.length + ' Victoria month(s): ' + vicNotes.join(', ') + '.');
     }
   }
 }
