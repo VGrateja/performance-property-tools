@@ -19,22 +19,23 @@
    Van, 2026-12-08: the hub does the indexation; HubSpot supplies the list (an
    export uploaded here) and receives the results (the CSV this page writes).
 
-   Method: indexed value = base value x med12(council, type, latest month)
-   / med12(council, type, base month), recomputed from the base every run and
-   rounded once to the nearest $1,000. med12 = Cotality's 12-month median sale
-   price, council level, from the Data Forge (forge_cl_suburbs, mig 083).
+   Method: indexed value = purchase price x med12(council, type, latest month)
+   / med12(council, type, purchase month), recomputed every run and rounded once
+   to the nearest $1,000. med12 = Cotality's 12-month median sale price, council
+   level, from the Data Forge (forge_cl_suburbs, mig 083); before July 2018 the
+   purchase month's median comes from the CoreLogic council history
+   (forge_cotality row cl_lga_history), linked to the Forge at August 2018.
 
-   Research team, 2026-12-08, the monthly review: two valuations a property, this
-   page's indexed value and an AI appraisal made outside the hub (read here from
-   a file or an export column; this page runs no appraisal). The list runs from
-   the biggest gap between the two down; a person appraises by hand from the
-   top; what is published is that manual appraisal, else the average of the two.
-   2026-12-09, from the first appraisal log: it has no Record ID, lists a property
-   more than once, and holds figures HubSpot's manual field already has. So the
-   newest dated figure is used, and with AI values in use a manual appraisal that
-   stands is published while the first valuation is indexed from the purchase
-   (kept at the appraisal the row would only be compared with itself). The Two
-   valuations view shows the comparison on its own.
+   Annual Vals meeting, 2026-12-09 (it replaced the 12-08 rule of publishing the
+   average): the AI appraisal (made outside the hub, read here from a file or an
+   export column; this page runs no appraisal) is checked twice. Stage 1: it must
+   be 80% to 200% of the price paid. Stage 2: it must be within 5% of the indexed
+   value. A row that passes both publishes the AI value; one that fails either,
+   or cannot be checked, publishes nothing until a person values it by hand. A
+   current manual valuation is published as it is. HubSpot's "Current Appraisal
+   Value (Manual)" column was found to hold AI figures, so it is read as AI values
+   unless the user switches it to manual valuations. The purchase price is the
+   only base. The Checks view shows the review on its own.
 
    PRIVACY: the uploaded files live in this tab's memory only. Nothing from it
    is saved to Supabase, localStorage, sessionStorage, telemetry or logs, and a
@@ -95,6 +96,8 @@ html,body{overflow-x:hidden}
 .pi-field select option{background:var(--pi-solid);color:var(--pi-ink)}
 .pi-field select:focus, .pi-field input:focus{outline:2px solid var(--pi-teal-soft);border-color:var(--pi-teal)}
 .pi-search{width:240px}
+.pi-rules{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;font-size:12.5px;font-weight:600;color:var(--pi-ink2);min-height:34px}
+.pi-field .pi-rules input{width:68px;padding:5px 7px}
 .pi-seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--pi-border2);border-radius:10px;overflow:hidden;background:var(--pi-solid)}
 .pi-seg button{appearance:none;border:0;background:transparent;color:var(--pi-ink2);font:700 12.5px 'Montserrat',sans-serif;padding:7px 11px;cursor:pointer;border-right:1px solid var(--pi-border)}
 .pi-seg button:last-child{border-right:0}
@@ -188,7 +191,7 @@ table.pi td.flags{min-width:200px}
   <div class="pi-head">
     <div class="pi-eyebrow">The Vault · Annual portfolio review</div>
     <h1>Portfolio Indexation</h1>
-    <p>Re-values each client property from what was paid (or a later manual appraisal) by how much its council's 12-month median sale price has moved since, using Cotality data from the Data Forge. Upload the HubSpot export and check the flags. Add the AI appraisal values to rank every property by the gap between the two valuations; the Two valuations view then shows them side by side. Then download the CSV for HubSpot, which carries the value to publish, and the list of properties that need a desktop valuation.</p>
+    <p>Re-values each client property from what was paid by how much its council's 12-month median sale price has moved since, using Cotality data from the Data Forge. Upload the HubSpot export and check the flags. With AI appraisal values (added as a file, or read from the export) each one goes through two checks: against the price paid, then against the indexed value. The Checks view lists them. Then download the CSV for HubSpot, which carries the value to publish, the list of properties that need a manual valuation, and the list that needs a desktop valuation.</p>
   </div>
   <div class="pi-meta" id="piMeta">Loading market data…</div>
   <div class="pi-err" id="piErr" hidden></div>
@@ -201,26 +204,40 @@ table.pi td.flags{min-width:200px}
   </div>
   <input type="file" id="piFile" accept=".csv,.xlsx,.xls,.xlsm,text/csv" hidden>
   <input type="file" id="piAiFile" accept=".csv,.xlsx,.xls,.xlsm,text/csv" hidden>
+  <input type="file" id="piManFile" accept=".csv,.xlsx,.xls,.xlsm,text/csv" hidden>
 
   <div class="pi-map" id="piMap" hidden></div>
 
   <section id="piResults" hidden>
     <div class="pi-bar" id="piViewBar" hidden>
-      <div class="pi-field"><span>View</span>
+      <div class="pi-field" id="fViewWrap"><span>View</span>
         <div class="pi-seg" id="fView">
           <button type="button" data-v="work" class="on">Indexation</button>
-          <button type="button" data-v="two">Two valuations</button>
+          <button type="button" data-v="chk">Checks</button>
         </div>
       </div>
+      <div class="pi-field" id="fManWrap" hidden><span>HubSpot’s manual appraisal column holds</span>
+        <div class="pi-seg" id="fMan">
+          <button type="button" data-m="ai" class="on">AI figures</button>
+          <button type="button" data-m="manual">Manual valuations</button>
+        </div>
+      </div>
+      <div class="pi-field" id="fRulesWrap" hidden><span>Checks</span>
+        <div class="pi-rules">Stage 1: AI value from <input id="rS1lo" type="number" step="any">% to <input id="rS1hi" type="number" step="any">% of the price paid · Stage 2: within <input id="rS2" type="number" step="any">% of the indexed value</div>
+      </div>
+      <label class="pi-field" id="fPassWrap" hidden><span>When both pass, publish</span><select id="rPass">
+        <option value="ai">AI value</option><option value="avg">Average of the two</option><option value="idx">Indexed value</option></select></label>
     </div>
     <div class="pi-stats" id="piStats"></div>
     <div class="pi-why" id="piWhy"></div>
     <div class="pi-bar">
-      <div class="pi-field" id="fTwoWrap" hidden><span>Show</span>
-        <div class="pi-seg" id="fTwo">
-          <button type="button" data-f="all" class="on">Both valuations</button>
-          <button type="button" data-f="todo">Still to appraise</button>
-          <button type="button" data-f="done">Manual appraisal done</button>
+      <div class="pi-field" id="fChkWrap" hidden><span>Show</span>
+        <div class="pi-seg" id="fChk">
+          <button type="button" data-f="all" class="on">All</button>
+          <button type="button" data-f="s1">Stage 1</button>
+          <button type="button" data-f="s2">Stage 2</button>
+          <button type="button" data-f="pass">Passed both</button>
+          <button type="button" data-f="man">Manual valuation done</button>
         </div>
       </div>
       <div class="pi-field" id="fShowWrap"><span>Show</span>
@@ -237,8 +254,10 @@ table.pi td.flags{min-width:200px}
       <label class="pi-field grow"><span>Search</span><input id="fSearch" class="pi-search" type="search" placeholder="Address, suburb or record ID" autocomplete="off"></label>
       <div class="pi-actions">
         <button type="button" class="pi-btn" id="btnAi">Add AI values</button>
+        <button type="button" class="pi-btn" id="btnMan">Add manual valuations</button>
         <button type="button" class="pi-btn" id="btnCols">Columns</button>
         <button type="button" class="pi-btn" id="btnClear">Clear</button>
+        <button type="button" class="pi-btn" id="btnMv" hidden>Download manual valuation list</button>
         <button type="button" class="pi-btn" id="btnDv">Download desktop valuations</button>
         <button type="button" class="pi-btn" id="btnXl">Download results (Excel)</button>
         <button type="button" class="pi-btn primary" id="btnCsv">Download CSV for HubSpot</button>
@@ -249,18 +268,21 @@ table.pi td.flags{min-width:200px}
   </section>
 
   <div class="pi-note" id="piNote">
-    <b>How a value is worked out.</b> Indexed value = base value × (council's 12-month median sale price in the latest month ÷ the same council's median in the base month), house or unit, rounded once to the nearest $1,000. It is worked out again from the base every run; nothing is chained from last month's figure.
-    <b>Base</b> = the purchase price at the contract-date month (the unconditional date when there is no contract date), unless the row has a manual appraisal value and date after the purchase, then that appraisal at its month.
+    <b>How a value is worked out.</b> Indexed value = the purchase price × (council's 12-month median sale price in the latest month ÷ the same council's median in the purchase month), house or unit, rounded once to the nearest $1,000. It is worked out again from the purchase every run; nothing is chained from last month's figure.
+    <b>Base</b> = the purchase price at the contract-date month (the unconditional date when there is no contract date). It is the only base: a manual valuation is never indexed.
     <b>Council</b> = the export's LGA column when the row has one that Cotality lists; otherwise the suburb's council in the latest month (matched by suburb name and postcode). It is read in the base month under whatever name Cotality used then ("Darwin (C)" and "Darwin" are one council). When the two disagree the export's council is used and the row is flagged.
     <b>House or unit</b> = the export's Property Type column when it has one. A row left blank there, or holding anything but a house or unit, is not indexed until you set its type on this page: the residential series does not fit a warehouse, a shop or acreage. Without that column the type comes from a register, else from the address, and is flagged as inferred.
     <b>Thin data</b>: when the council has no median at either month, or fewer than <span data-k="min">20</span> sales in the 12 months behind it, the state's capital-city series is used instead and the row is flagged (Cotality publishes no rest-of-state series).
+    <b>Before July 2018</b> the Forge has no council data, so the purchase month's median comes from the CoreLogic council history (January 2010 to June 2018), which keeps only medians resting on <span data-k="min">20</span> or more sales; the latest month's median is still the Forge's. Growth before the join comes from the history and growth after it from the Forge; the two do not count the same sales, so each history series is scaled to meet the Forge at August 2018. A council with no June 2018 history median or no August 2018 Forge median has no linked history, and there is no capital-city fallback before July 2018: such a row is not indexed. So is one bought before the history starts.
     <b>Large move</b>: a change of <span data-k="big">20</span>% or more either way at <span data-k="bigpa">15</span>% a year or faster, or any fall of <span data-k="fall">10</span>% or more, is flagged for review.
-    <b>Not indexed</b>: sold (the export's Sold Date); no purchase price or date; suburb not matched and no council in the export; no house or unit type; bought before July 2018, where the Forge has no council history (a manual appraisal is needed); bought in or after the latest market month, which keeps the purchase price.
-    <b>Needs a desktop valuation</b> = every row that could not be indexed (sold rows aside) plus every row indexed on the capital-city fallback. Large moves, inferred types, an address that appears on two rows, council differences and register differences are flagged for a look, not sent for valuation.
-    <b>AI value</b>: the second valuation, an AI appraisal made outside this page. Its figures are read from a file you add here (matched to the export by Record ID, else by address; when the file lists a property more than once, the figure with the newest date is used) or from an AI value column in the export. This page runs no appraisal.
-    <b>Gap</b> = the AI value less the indexed value, in dollars and as a share of the indexed value. With AI values the list runs from the biggest gap down, so a person can appraise by hand from the top; rows whose manual appraisal already stands come after the rest.
-    <b>Two valuations</b> (the View choice, once there are AI values) lists only the properties that have both, with the manual appraisal and the value to publish beside them.
-    <b>Value to publish</b>: a manual appraisal dated in or after the latest market month stands as it is. With AI values in use, the indexed value of such a row is worked from its purchase price, so the gap compares two separate valuations; when the purchase cannot be indexed, the row stays at the appraisal. Otherwise the value to publish is the average of the indexed value and the AI value, rounded to the nearest $1,000; with only one of the two, that one. A sold row has none. The manual appraisal is the export's own, so it is typed into HubSpot and the export run again.
+    <b>Not indexed</b>: sold (the export's Sold Date); no purchase price or date; suburb not matched and no council in the export; no house or unit type; bought before the council history starts, or before July 2018 where the history has no median; bought in or after the latest market month, which keeps the purchase price.
+    <b>Needs a desktop valuation</b> = every row that could not be indexed (sold rows aside) plus every row indexed on the capital-city fallback, less the rows whose manual valuation is done. Large moves, inferred types, an address that appears on two rows, council differences and register differences are flagged for a look, not sent for valuation.
+    <b>AI value</b>: an AI appraisal made outside this page. Its figures are read from a file you add here (matched to the export by Record ID, else by address; when the file lists a property more than once, the figure with the newest date is used), else from an AI value column in the export, else from HubSpot's manual appraisal column, which holds AI figures unless you switch it to manual valuations. This page runs no appraisal.
+    <b>Manual valuation</b>: a value a person worked out by hand. It comes from a file of manual valuations you add here (read like the AI file; it wins over the export) or, once switched, from HubSpot's manual appraisal column. It counts only when it is current: dated in or after the latest market month (a figure from the file may also be undated). An older or undated one from the export is not used.
+    <b>Gap</b> = the AI value less the indexed value, in dollars and as a share of the indexed value. With AI values the list runs from the biggest gap down; rows whose manual valuation is done come after the rest.
+    <b>The two checks</b>. Stage 1: the AI value must be from <span data-k="s1lo">80</span>% to <span data-k="s1hi">200</span>% of the price paid. Stage 2: it must be within <span data-k="s2">5</span>% of the indexed value (exactly on the edge passes). A row that fails either, or that cannot be checked (no price or no indexed value), needs a manual valuation.
+    <b>Value to publish</b>: a current manual valuation, as it is. Otherwise, with no AI value, the indexed value. A row that fails a check, or cannot be checked, publishes nothing. A row that passes both publishes the AI value rounded to the nearest $1,000, unless "When both pass, publish" says the average of the two (rounded the same way) or the indexed value. A sold row has none. Without any AI values the page only indexes, and the indexed value is published.
+    <b>Checks</b> (the View choice, once there are AI values) lists every property with an AI value that is not sold, with the price paid, the indexed value, both checks, the manual valuation and the value to publish.
     <b>Registers</b>: each address is checked against the Sold Check register and the IRR register, read with your own sign-in. Purchase prices are compared to the dollar; dates differ when the register's date is more than <span data-k="slack">90</span> days from both the contract and the unconditional date.
   </div>
 </div>
@@ -300,8 +322,12 @@ const DATE_SLACK_DAYS = 90;      /* a register date this far from both export da
 /* Everything about the upload lives here, in memory only. Never write any of it to storage. */
 const S = {
   latest: null, fileName: '', head: [], body: [], map: {}, rows: [], show: 'all', q: '', openI: null,
-  ai: null, aiPick: null, aiOn: false, sort: 'gappct',     /* the AI values file, its column pick, any row has an AI value, the Order */
-  view: 'work', two: 'all',                                /* the View (indexation table | two valuations) and the second one's Show */
+  ai: null, man: null, pick: null, aiOn: false, sort: 'gappct',   /* the AI values file, the manual valuations file, a file's column pick, any row has an AI value, the Order */
+  view: 'work', chk: 'all',                                /* the View (indexation table | checks) and the Checks view's Show */
+  /* the review (Annual Vals meeting, 2026-12-09): what HubSpot's manual appraisal column holds, the stage 1 range of the
+     price paid, the stage 2 gap to the indexed value, and what a row that passes both publishes ('ai' | 'avg' | 'idx') */
+  rules: { manIs: 'ai', s1lo: 0.80, s1hi: 2.00, s2: 0.05, pass: 'ai' },
+  hist: null,                                              /* the council history before July 2018, read once per run when needed */
   reg: { sc: null, irr: null, scMsg: 'reading…', irrMsg: 'reading…', ready: null },
   forge: { subPc: new Map(), subName: new Map(), lga: new Map(), cap: new Map(), cn: null },
 };
@@ -524,47 +550,54 @@ function renderMap(missing){
   });
 }
 
-/* ═══ the AI values: the second valuation ═══════════════════════════════════
-   A file of AI appraisal figures, added after the export. Like the export it stays in memory only.
-   A row is matched to the export by Record ID, else by the address key the registers use. */
-const AI_FIELDS = [
+/* ═══ the value files: AI values, and manual valuations ═════════════════════
+   A file of AI appraisal figures, or of manual valuations, added after the export. Read the same way (one loader,
+   one column step, one set of matching rules), and like the export kept in memory only. A row is matched to the
+   export by Record ID, else by the address key the registers use. kind: 'ai' | 'man'. */
+const VAL_KIND = {
+  ai: { name: 'AI values', one: 'AI value', alt: ['aiappraisalvalue', 'aivalue', 'aiappraisal', 'aivaluation', 'aiestimate', 'appraisalvalue', 'appraisedprice', 'appraisedvalue', 'estimatedvalue', 'value'] },
+  man: { name: 'Manual valuations', one: 'Manual valuation', alt: ['manualvaluation', 'manualvalue', 'manualappraisal', 'currentappraisalvaluemanual', 'valuation', 'valuationamount', 'appraisalvalue', 'appraisedprice', 'appraisedvalue', 'value'] },
+};
+const valFields = kind => [
   { k: 'recordId', h: 'Record ID', alt: ['recordid', 'hsobjectid', 'propertyid', 'id'] },
   { k: 'name', h: 'Address', alt: ['name', 'address', 'propertyaddress', 'property'] },
-  { k: 'value', h: 'AI value', req: true, alt: ['aiappraisalvalue', 'aivalue', 'aiappraisal', 'aivaluation', 'aiestimate', 'appraisalvalue', 'appraisedprice', 'appraisedvalue', 'estimatedvalue', 'value'] },
-  { k: 'date', h: 'Date of the value', alt: ['date', 'appraisaldate', 'dateappraised', 'valuationdate'] },
+  { k: 'value', h: VAL_KIND[kind].one, req: true, alt: VAL_KIND[kind].alt },
+  { k: 'date', h: 'Date of the value', alt: ['date', 'valuationdate', 'appraisaldate', 'appraisaldatemanual', 'dateappraised'] },
 ];
-async function readAiFile(file){
+async function readValFile(file, kind){
   showErr('');
-  $('#piAiFile').value = '';
+  $(kind === 'ai' ? '#piAiFile' : '#piManFile').value = '';
   const grid = await readGrid(file); if (!grid) return;
-  const known = AI_FIELDS.flatMap(f => f.alt);
+  const F = valFields(kind), known = F.flatMap(f => f.alt);
   let hi = grid.findIndex(r => r.filter(c => known.includes(normHead(c))).length > 1);
   if (hi < 0) hi = 0;
   const head = grid[hi].map(c => String(c == null ? '' : c).trim()), norm = head.map(normHead), map = {};
-  AI_FIELDS.forEach(f => { const a = f.alt.find(x => norm.includes(x)); map[f.k] = a ? norm.indexOf(a) : -1; });
-  S.aiPick = { fileName: file.name, head, body: grid.slice(hi + 1), map };
-  renderAiMap();
+  F.forEach(f => { const a = f.alt.find(x => norm.includes(x)); map[f.k] = a ? norm.indexOf(a) : -1; });
+  S.pick = { kind, fileName: file.name, head, body: grid.slice(hi + 1), map };
+  renderValMap();
 }
-/* The column pick is always shown: the layout of the AI file is not fixed, and a wrong value column would publish wrong figures. */
-function renderAiMap(){
-  const p = S.aiPick;
+/* The column pick is always shown: the layout of the file is not fixed, and a wrong value column would publish wrong figures. */
+function renderValMap(){
+  const p = S.pick, K = VAL_KIND[p.kind], go = p.kind === 'ai' ? 'Ai' : 'Man';
   const opts = sel => '<option value="-1">— not in the file —</option>' + p.head.map((h, i) => '<option value="' + i + '"' + (i === sel ? ' selected' : '') + '>' + esc(h || '(column ' + (i + 1) + ')') + '</option>').join('');
-  $('#piMap').innerHTML = '<h3>AI values: match the columns</h3><p>Pick the columns of <b>' + esc(p.fileName) + '</b> that hold the AI value and the property. A row is matched to the export by Record ID, or by address when its Record ID is blank or not in the export. When a property is listed more than once, the figure with the newest date is used; with no date column, the first. This file stays in this browser tab too.</p>'
-    + '<div class="pi-map-grid">' + AI_FIELDS.map(f => '<label class="pi-field' + (f.req ? ' req' : '') + '"><span>' + esc(f.h) + '</span><select data-k="' + f.k + '">' + opts(p.map[f.k]) + '</select></label>').join('') + '</div>'
-    + '<button type="button" class="pi-btn primary" id="btnAiGo">Use these values</button> <button type="button" class="pi-btn" id="btnAiNo">Cancel</button>';
+  $('#piMap').innerHTML = '<h3>' + esc(K.name) + ': match the columns</h3><p>Pick the columns of <b>' + esc(p.fileName) + '</b> that hold the ' + esc(K.one.toLowerCase()) + ' and the property. A row is matched to the export by Record ID, or by address when its Record ID is blank or not in the export. When a property is listed more than once, the figure with the newest date is used; with no date column, the first.'
+    + (p.kind === 'man' ? ' A manual valuation counts when it has no date or is dated in or after ' + esc(mLabel(S.latest)) + '.' : '') + ' This file stays in this browser tab too.</p>'
+    + '<div class="pi-map-grid">' + valFields(p.kind).map(f => '<label class="pi-field' + (f.req ? ' req' : '') + '"><span>' + esc(f.h) + '</span><select data-k="' + f.k + '">' + opts(p.map[f.k]) + '</select></label>').join('') + '</div>'
+    + '<button type="button" class="pi-btn primary" id="btn' + go + 'Go">Use these values</button> <button type="button" class="pi-btn" id="btn' + go + 'No">Cancel</button>';
   $('#piMap').hidden = false;
   $('#piMap').scrollIntoView({ block: 'nearest' });
-  $('#btnAiNo').addEventListener('click', () => { S.aiPick = null; $('#piMap').hidden = true; });
-  $('#btnAiGo').addEventListener('click', () => {
+  $('#btn' + go + 'No').addEventListener('click', () => { S.pick = null; $('#piMap').hidden = true; });
+  $('#btn' + go + 'Go').addEventListener('click', () => {
     $('#piMap').querySelectorAll('select').forEach(s => { p.map[s.dataset.k] = +s.value; });
-    if (p.map.value < 0 || (p.map.recordId < 0 && p.map.name < 0)) { toast('The AI value column and a Record ID or address column are needed', true); return; }
-    buildAi(p);
-    S.aiPick = null; $('#piMap').hidden = true;
-    attachAi(); S.rows.forEach(compute); renderMeta(); renderAll();
-    toast(S.ai.hit ? S.ai.hit + ' properties matched to an AI value' : 'No property in the export matched that file', !S.ai.hit);
+    if (p.map.value < 0 || (p.map.recordId < 0 && p.map.name < 0)) { toast('The ' + K.one.toLowerCase() + ' column and a Record ID or address column are needed', true); return; }
+    buildVals(p);
+    S.pick = null; $('#piMap').hidden = true;
+    attachVals(); S.rows.forEach(compute); renderMeta(); renderAll();
+    const A = S[p.kind];
+    toast(A.hit ? A.hit + ' properties matched to ' + (p.kind === 'ai' ? 'an AI value' : 'a manual valuation' + (A.hit !== A.cur ? ' (' + A.cur + ' current)' : '')) : 'No property in the export matched that file', !A.hit);
   });
 }
-function buildAi(p){
+function buildVals(p){
   const byId = new Map(), byAddr = new Map(), all = [];
   let dup = 0, skip = 0;
   p.body.forEach(r => {
@@ -581,17 +614,34 @@ function buildAi(p){
     if (id) byId.set(id, e);
     if (ak && !byAddr.has(ak)) byAddr.set(ak, e);
   });
-  S.ai = { fileName: p.fileName, byId, byAddr, all, dup, skip, hit: 0 };
+  S[p.kind] = { fileName: p.fileName, byId, byAddr, all, dup, skip, hit: 0, cur: 0 };
 }
-/* each export row's AI value: from the file when it has the property, else from the export's own AI column */
-function attachAi(){
-  const A = S.ai;
-  if (A) { A.hit = 0; A.all.forEach(e => { e.used = false; }); }
+/* A manual valuation counts only when it is current: dated in or after the latest market month (one from the file may be undated). */
+const isCurrent = d => !!d && d.slice(0, 7) >= S.latest;
+/* Each export row's AI value: from the AI file, else the export's AI column, else (unless switched) HubSpot's manual
+   appraisal column, which holds AI figures. Its manual valuation (row.man): from the manual valuations file, else (once
+   switched) that column; only a current one. */
+function attachVals(){
+  const find = (A, r) => { if (!A) return null;
+    const byId = r.rec.recordId ? A.byId.get(r.rec.recordId) : null, e = byId || A.byAddr.get(addrKey(r.rec.name)) || null;
+    if (!e) return null;
+    e.used = true; A.hit++;
+    return { value: e.v, date: e.d, by: (byId ? 'matched by Record ID' : 'matched by address') + (e.d ? ', dated ' + e.d : ''), src: 'file' }; };
+  [S.ai, S.man].forEach(A => { if (A) { A.hit = A.cur = 0; A.all.forEach(e => { e.used = false; }); } });
+  const colAi = S.rules.manIs === 'ai';
   S.rows.forEach(r => {
-    const byId = A && r.rec.recordId ? A.byId.get(r.rec.recordId) : null;
-    const e = byId || (A && A.byAddr.get(addrKey(r.rec.name))) || null;
-    if (e) { e.used = true; A.hit++; r.ai = { value: e.v, date: e.d, by: (byId ? 'matched by Record ID' : 'matched by address') + (e.d ? ', dated ' + e.d : '') }; }
-    else r.ai = r.rec.aiVal > 0 ? { value: r.rec.aiVal, date: '', by: 'from the export’s AI column' } : null;
+    const rec = r.rec, col = rec.manVal > 0 ? { value: rec.manVal, date: rec.manDate } : null;
+    r.valNotes = [];
+    r.ai = find(S.ai, r) || (rec.aiVal > 0 ? { value: rec.aiVal, date: '', by: 'from the export’s AI column', src: 'col' } : null)
+      || (colAi && col ? { value: col.value, date: col.date, by: 'from the export’s manual appraisal column, which holds AI figures', src: 'man' } : null);
+    const f = find(S.man, r);
+    r.man = null;
+    if (f) { if (!f.date || isCurrent(f.date)) { r.man = f; S.man.cur++; }
+      else r.valNotes.push('The manual valuation in ' + S.man.fileName + ' (' + money(f.value) + ', ' + f.date + ') is dated before the latest market month (' + mLabel(S.latest) + '), so it was not used.'); }
+    if (!r.man && !colAi && col) {
+      if (isCurrent(col.date)) r.man = { value: col.value, date: col.date, by: 'the export’s manual appraisal column, dated ' + col.date, src: 'man' };
+      else r.valNotes.push('The manual valuation in the export (' + money(col.value) + (col.date ? ', ' + col.date + ') is dated before the latest market month (' + mLabel(S.latest) + ')' : ') has no readable date') + ', so it was not used.');
+    }
   });
   S.aiOn = S.rows.some(r => r.ai);
 }
@@ -667,12 +717,15 @@ function pickCouncil(row){
   row.cn = { state: st, name: raw, src: 'file' };
 }
 async function loadSeries(rows){
-  const need = {};
-  /* a row's base month; and the purchase month of a row whose manual appraisal stands, which compute() may index from */
-  rows.forEach(r => [r.app || r.pur, r.stand && r.pur].forEach(b => { const m = b && b.date.slice(0, 7);
-    if (!r.cn || !m || m < FIRST_MONTH || m >= S.latest) return;
+  const need = {}, hneed = {};
+  /* a row's purchase month: from the Forge, or before July 2018 from the council history (the latest month always from the Forge) */
+  rows.forEach(r => { const m = r.baseMonth;
+    if (!r.cn || !m || m >= S.latest) return;
+    const k = r.cn.name ? councilKey(r.cn.state, r.cn.name) : null;
     const o = need[r.cn.state] || (need[r.cn.state] = { months: new Set([S.latest]), keys: new Set() });
-    o.months.add(m); if (r.cn.name) o.keys.add(councilKey(r.cn.state, r.cn.name)); }));
+    if (k) o.keys.add(k);
+    if (m >= FIRST_MONTH) o.months.add(m);
+    else if (k) { const h = hneed[r.cn.state] || (hneed[r.cn.state] = { months: new Set(), keys: new Set() }); h.months.add(m); h.keys.add(k); } });
   const allMonths = new Set();
   for (const [st, o] of Object.entries(need)) {
     o.months.forEach(m => allMonths.add(m));
@@ -691,6 +744,25 @@ async function loadSeries(rows){
       .eq('level', 'capital').in('state', states).in('month', mc).order('month').order('state').order('ptype'));
     got.forEach(x => S.forge.cap.set(x.state + '|' + x.ptype + '|' + x.month, { name: x.name, med12: num(x.med12) }));
   }
+  S.hist = null;
+  if (rows.some(r => r.baseMonth && r.baseMonth < FIRST_MONTH && !r.soldDate)) await loadHistory(hneed);
+}
+/* The council history before July 2018: one row of forge_cotality (id cl_lga_history), built from CoreLogic's
+   CSTDAT4294 council file, 2010-01..2018-06. Its medians rest on minSales or more sales (the rest are null), and each
+   series is already scaled by k to meet the Forge at `link` (Aug 2018), so m[i] is used as stored. Only the states
+   needed are selected, by json path; the whole value is never read. Licensed data: none of it belongs in this repo. */
+async function loadHistory(need){
+  const states = Object.keys(need).sort();
+  const { data, error } = await sb.from('forge_cotality').select(['first:data->first', 'last:data->last', 'minSales:data->minSales', 'link:data->link'].concat(states.map(s => s + ':data->states->' + s)).join(','))
+    .eq('id', 'cl_lga_history').maybeSingle();
+  if (error) { S.hist = { err: error.message || String(error) }; return; }
+  if (!data || !data.first) { S.hist = { none: true }; return; }
+  S.hist = { first: data.first, last: data.last, minSales: num(data.minSales) || MIN_SALES, link: data.link || '2018-08' };
+  states.forEach(st => (Array.isArray(data[st]) ? data[st] : []).forEach(s => {
+    const k = councilKey(st, s.n); if (!need[st].keys.has(k)) return;
+    need[st].months.forEach(m => { const i = mIdx(m) - mIdx(s.from);
+      if (i >= 0) S.forge.lga.set(k + '|' + s.t + '|' + m, { name: s.n, med12: num((s.m || [])[i]), sales12: null, hist: true, k: num(s.k) }); });
+  }));
 }
 
 /* ═══ one row ═══════════════════════════════════════════════════════════════ */
@@ -698,27 +770,19 @@ function cell(r, k){ const i = S.map[k]; return i >= 0 ? r[i] : null; }
 function prepRow(raw, i){
   const rec = { recordId: isBlank(cell(raw, 'recordId')) ? '' : String(cell(raw, 'recordId')).trim(), name: String(cell(raw, 'name') || '').trim(),
     priceRaw: cell(raw, 'price'), contractRaw: cell(raw, 'contract'), uncondRaw: cell(raw, 'uncond'), manValRaw: cell(raw, 'manVal'), manDateRaw: cell(raw, 'manDate'),
+    manVal: parseMoney(cell(raw, 'manVal')), manDate: parseDate(cell(raw, 'manDate')) || '',
     curVal: parseMoney(cell(raw, 'curVal')), aiVal: parseMoney(cell(raw, 'aiVal')), soldRaw: cell(raw, 'sold'), advisor: isBlank(cell(raw, 'advisor')) ? '' : String(cell(raw, 'advisor')).trim(),
     lga: isBlank(cell(raw, 'lga')) ? '' : String(cell(raw, 'lga')).trim(), ptype: isBlank(cell(raw, 'ptype')) ? '' : String(cell(raw, 'ptype')).trim() };
   const row = { i, rec, addr: parseAddress(rec.name), notes: [], flags: [] };
   const price = parseMoney(rec.priceRaw), contract = parseDate(rec.contractRaw), uncond = parseDate(rec.uncondRaw);
-  const manVal = parseMoney(rec.manValRaw), manDate = parseDate(rec.manDateRaw);
   row.price = price > 0 ? price : null; row.contract = contract || null; row.uncond = uncond || null;
   row.soldDate = isBlank(rec.soldRaw) ? null : (parseDate(rec.soldRaw) || String(rec.soldRaw).trim());
-  /* the base: the purchase, or a manual appraisal dated after it */
+  /* the base: the purchase, and nothing else (Annual Vals meeting, 2026-12-09) */
   const pDate = row.contract || row.uncond;
-  const pur = row.price && pDate ? { value: row.price, date: pDate, src: 'Purchase price', dateSrc: row.contract ? 'contract date' : 'unconditional date (no contract date)' } : null;
-  const app = manVal > 0 && manDate ? { value: manVal, date: manDate, src: 'Manual appraisal', dateSrc: 'appraisal date' } : null;
   if (!row.price) row.flags.push(['noprice', price === undefined ? 'The purchase price "' + rec.priceRaw + '" could not be read' : 'No purchase price']);
   if (!pDate) row.flags.push(['nodate', (contract === undefined || uncond === undefined) ? 'The purchase date could not be read' : 'No contract or unconditional date']);
   if (contract === undefined && row.uncond) row.notes.push('The contract date "' + rec.contractRaw + '" could not be read, so the unconditional date was used.');
-  if (manVal > 0 && !manDate) row.notes.push('The manual appraisal (' + money(manVal) + ') has no readable date, so it was not used.');
-  if (app && pur && app.date <= pur.date) row.notes.push('The manual appraisal (' + money(app.value) + ', ' + app.date + ') is not after the purchase, so the purchase price is the base.');
-  row.pur = pur; row.app = app && (!pur || app.date > pur.date) ? app : null;
-  setBase(row, row.app || pur);
-  if (row.app && !pur) row.notes.push('There is no usable purchase, so the manual appraisal is the base.');
-  /* a manual appraisal dated in or after the latest market month stands: it is what gets published */
-  row.stand = row.app && row.baseMonth >= S.latest ? row.app : null;
+  setBase(row, row.price && pDate ? { value: row.price, date: pDate, src: 'Purchase price', dateSrc: row.contract ? 'contract date' : 'unconditional date (no contract date)' } : null);
   /* type: the export's Property Type column when it has one, else a register's type, else the address.
      With that column, a cell that is not a house or unit means the residential series is not applied. */
   const [t, why] = typeFromAddress(rec.name);
@@ -761,45 +825,49 @@ function checkRegisters(row){
   if (typed) { row.typeAuto = typed.type === 'D' ? 'U' : typed.type; row.typeSrc = 'register'; row.noType = false;
     row.typeWhy = 'from the ' + typed.src + ' (' + (typed.typeRaw || TYPE_NAME[typed.type]) + ')' + (typed.type === 'D' ? ' — a development site is read on the unit series, the IRR Calculator’s rule' : ''); }
 }
-/* the council (or capital) median at a month; usable = has a median on enough sales */
+/* the council (or capital) median at a month; usable = has a median on enough sales. A history median (before July
+   2018) has no sales count with it: the history keeps only medians on enough sales, so any median above zero is usable. */
 function councilAt(row, t, m){ const r = S.forge.lga.get(councilKey(row.cn.state, row.cn.name) + '|' + t + '|' + m); return r || null; }
-const usable = r => !!(r && r.med12 > 0 && r.sales12 >= MIN_SALES);
+const usable = r => !!(r && r.med12 > 0 && (r.hist || r.sales12 >= MIN_SALES));
+const histWhy = r => 'CoreLogic council history (medians on ' + ((S.hist && S.hist.minSales) || MIN_SALES) + ' or more sales)' + (r.k ? ', scaled ×' + r.k.toFixed(3) + ' to meet the current series at ' + mLabel((S.hist && S.hist.link) || '2018-08') : '');
 const setBase = (row, b) => { row.base = b; row.baseMonth = b ? b.date.slice(0, 7) : null; };
-/* With a second valuation in use, a manual appraisal that stands is what is published, not what the first
-   valuation is worked from: kept at the appraisal, the row would only be compared with itself (the AI file and
-   HubSpot's manual field can hold the same figure). So the first valuation is indexed from the purchase; when
-   that cannot be done the row stays at the appraisal, as it does without AI values. */
-function compute(row){
-  const pur = S.aiOn && row.stand && row.pur && !row.soldDate;
-  setBase(row, pur ? row.pur : row.app || row.pur);
-  indexRow(row);
-  row.purFail = !!pur && row.res.status !== 'indexed';
-  if (row.purFail) { setBase(row, row.app); indexRow(row); }
-  publish(row); return row.res;
-}
-/* What goes to HubSpot (research team, 2026-12-08): a manual appraisal that is still current stands as it is;
-   otherwise the average of the two valuations; with only one of the two, that one. A manual appraisal is
-   current when it is dated in or after the latest market month (row.stand).
-   An older one is the base of the indexed value and is averaged like any other. [label in the CSV, on the row] */
-const PUB = { manual: ['Manual appraisal', 'Manual appraisal'], avg: ['Average of the indexed value and the AI value', 'Average'],
-  idx: ['Indexed value (no AI value)', 'Indexed only'], ai: ['AI value (not indexed)', 'AI only'] };
-function publish(row){
-  const x = row.res, ai = row.ai ? row.ai.value : null, v1 = x.status === 'indexed' || x.status === 'after' ? x.value : null;
-  Object.assign(x, { ai, v1, gap: null, gapPct: null, pub: null, pubSrc: '' });
+/* the base is set once, in prepRow: the purchase */
+function compute(row){ indexRow(row); review(row); return row.res; }
+/* The review (Annual Vals meeting, 2026-12-09; it replaced publishing the average of the two valuations). Stage 1: the
+   AI value must be from S.rules.s1lo to s1hi of the price paid. Stage 2: within s2 of the indexed value. The first that
+   applies: a current manual valuation is published as it is; no AI value publishes the indexed value; a stage 1
+   failure, a row that cannot be checked or a stage 2 failure publishes nothing (it needs a manual valuation); a row
+   that passes both publishes by S.rules.pass. Without any AI values the page only indexes. [label in the CSV, on the row] */
+const REV = { s1: 'Stage 1: outside the price range', s2: 'Stage 2: over the gap to the index', nocheck: 'Cannot be checked', pass: 'Passed both checks', man: 'Manual valuation done', noai: 'No AI value' };
+const REV_CHIP = { s1: 'bad', s2: 'warn', nocheck: 'warn', pass: 'ok', man: 'info', noai: 'unk' };
+const NEEDS_MAN = ['s1', 's2', 'nocheck'];
+const PUB = { man: ['Manual valuation', 'Manual valuation'], ai: ['AI value (passed both checks)', 'AI value'], avg: ['Average of the indexed value and the AI value (passed both checks)', 'Average'],
+  pidx: ['Indexed value (passed both checks)', 'Indexed value'], idx: ['Indexed value (no AI value)', 'Indexed only'] };
+const pc2 = v => +(v * 100).toFixed(2) + '%', pc1 = v => (v * 100).toFixed(1) + '%';
+const EDGE = 1e-9;                                         /* exactly on an edge passes, whatever the floating point does */
+function review(row){
+  const x = row.res, R = S.rules, ai = row.ai ? row.ai.value : null, v1 = x.status === 'indexed' || x.status === 'after' ? x.value : null;
+  Object.assign(x, { ai, v1, gap: null, gapPct: null, aiPct: null, rev: null, pub: null, pubSrc: '' });
   if (x.status === 'sold') return;
-  if (ai == null) { if (S.aiOn) x.flags.push(['noai', 'No AI value for this property, so there is no second valuation to compare']); }
-  else if (v1 != null) { x.gap = ai - v1; x.gapPct = x.gap / v1; }
-  if (row.stand) { x.pub = row.stand.value; x.pubSrc = 'manual'; }
-  else if (v1 != null && ai != null) { x.pub = round1000((v1 + ai) / 2); x.pubSrc = 'avg'; }
-  else if (v1 != null) { x.pub = v1; x.pubSrc = 'idx'; }
-  else if (ai != null) { x.pub = round1000(ai); x.pubSrc = 'ai'; }
+  if (ai != null && row.price) x.aiPct = ai / row.price;
+  if (ai != null && v1 != null) { x.gap = ai - v1; x.gapPct = x.gap / v1; }
+  const range = pc2(R.s1lo) + ' to ' + pc2(R.s1hi);
+  if (row.man) { x.rev = 'man'; x.pub = row.man.value; x.pubSrc = 'man'; }
+  else if (ai == null) { if (S.aiOn) { x.rev = 'noai'; x.flags.push(['noai', 'No AI value for this property, so there is nothing to check']); } if (v1 != null) { x.pub = v1; x.pubSrc = 'idx'; } }
+  else if (x.aiPct != null && (x.aiPct < R.s1lo - EDGE || x.aiPct > R.s1hi + EDGE)) { x.rev = 's1';
+    x.flags.push(['s1', 'AI value ' + money(ai) + ' is ' + pc2(x.aiPct) + ' of the ' + money(row.price) + ' paid: outside ' + range]); }
+  else if (x.aiPct == null || x.gapPct == null) { x.rev = 'nocheck';
+    x.flags.push(['nocheck', 'AI value ' + money(ai) + ' cannot be checked: ' + (x.aiPct == null ? 'no purchase price' : 'no indexed value (' + x.why + ')')]); }
+  else if (Math.abs(x.gapPct) > R.s2 + EDGE) { x.rev = 's2';
+    x.flags.push(['s2', 'AI value ' + money(ai) + ' is ' + pc2(Math.abs(x.gapPct)) + (x.gap > 0 ? ' above' : ' below') + ' the indexed value of ' + money(v1) + ': outside ' + pc2(R.s2) + ' either way']); }
+  else { x.rev = 'pass'; x.pub = R.pass === 'ai' ? round1000(ai) : R.pass === 'avg' ? round1000((v1 + ai) / 2) : v1; x.pubSrc = R.pass === 'idx' ? 'pidx' : R.pass; }
 }
-/* The research team's order: the biggest gap between the two valuations first. Rows whose manual appraisal
-   already stands come after the other gaps, and rows with no gap keep the file's order at the end. */
+/* The order: the biggest gap between the two valuations first. Rows whose manual valuation is done come after the
+   other gaps, and rows with no gap keep the file's order at the end. */
 function ranked(list){
   if (!S.aiOn || S.sort === 'file') return list;
   const k = S.sort === 'gapamt' ? 'gap' : 'gapPct';
-  const grp = r => r.res[k] == null ? 2 : r.res.pubSrc === 'manual' ? 1 : 0;
+  const grp = r => r.res[k] == null ? 2 : r.res.rev === 'man' ? 1 : 0;
   return list.slice().sort((a, b) => grp(a) - grp(b) || (grp(a) < 2 ? Math.abs(b.res[k]) - Math.abs(a.res[k]) : 0) || a.i - b.i);
 }
 function indexRow(row){
@@ -813,11 +881,13 @@ function indexRow(row){
   if (row.soldDate) { flags.unshift(['sold', 'Sold ' + row.soldDate + ' (the export’s Sold Date)']); res.status = 'sold'; res.why = 'sold'; return res; }
   if (!row.cn) flags.push(['nosuburb', row.subWhy || 'Suburb not matched']);
   if (!row.base) { res.status = 'fail'; res.why = !row.price ? 'no purchase price' : 'no purchase date'; return res; }
-  const L = S.latest, bm = row.baseMonth;
+  const L = S.latest, bm = row.baseMonth, H = S.hist, pre = bm < FIRST_MONTH;
   if (bm >= L) { flags.push(['after', 'Base month ' + mLabel(bm) + ' is not before the latest market data (' + mLabel(L) + '): the value is the base']);
-    res.status = 'after'; res.why = (row.base.src === 'Purchase price' ? 'bought' : 'appraised') + ' after the latest market data'; res.value = row.base.value; return res; }
-  if (bm < FIRST_MONTH) { flags.push(['prehistory', 'No market data for the purchase month (' + mLabel(bm) + '; the Forge starts ' + mLabel(FIRST_MONTH) + ') — needs a manual appraisal']);
-    res.status = 'fail'; res.why = 'bought before July 2018, no manual appraisal'; return res; }
+    res.status = 'after'; res.why = 'bought after the latest market data'; res.value = row.base.value; return res; }
+  if (pre && !(H && H.first && bm >= H.first)) {
+    flags.push(['prehistory', 'No market data for the purchase month (' + mLabel(bm) + '): the Forge starts ' + mLabel(FIRST_MONTH) + ', and '
+      + (H && H.first ? 'it is before the council history’s first month (' + mLabel(H.first) + ')' : H && H.err ? 'the council history could not be read (' + H.err + ')' : 'the council history for earlier months is not loaded')]);
+    res.status = 'fail'; res.why = H && H.first ? 'bought before ' + mLabel(H.first) + ', where the council history starts' : 'bought before July 2018, council history ' + (H && H.err ? 'could not be read' : 'not loaded'); return res; }
   if (!row.cn) { res.status = 'fail'; res.why = 'suburb not matched'; return res; }
   if (untyped) { flags.push(['notype', 'Not a house or unit (' + row.typeWhy + '), so no residential series was applied. If it is one, set the type on this row']);
     res.status = 'fail'; res.why = 'no house or unit type'; return res; }
@@ -826,9 +896,11 @@ function indexRow(row){
   const anyLatest = ['H', 'U'].some(p => councilAt(row, p, L));
   if (!row.cn.name || !anyLatest) flags.push(['nocouncil', row.cn.name ? 'Council "' + row.cn.name + '" has no Cotality council row in ' + mLabel(L) : 'The suburb has no council in the Forge']);
   let b, l;
-  if (usable(cb) && usable(cl)) { b = cb; l = cl; res.series = 'council'; }
+  if (usable(cb) && usable(cl)) { b = cb; l = cl; res.series = 'council';
+    if (cb.hist) flags.push(['history', 'The ' + mLabel(bm) + ' median (' + money(cb.med12) + ') is from the ' + histWhy(cb)]); }
   else {
-    const why = [[cb, bm], [cl, L]].map(([r, m]) => !r ? 'no council row in ' + mLabel(m) : !(r.med12 > 0) ? 'no median in ' + mLabel(m) + (r.sales12 != null ? ' (' + r.sales12 + ' sales)' : '') : r.sales12 < MIN_SALES ? 'only ' + r.sales12 + ' sales in the 12 months to ' + mLabel(m) : '').filter(Boolean).join('; ');
+    const why = [[cb, bm], [cl, L]].map(([r, m]) => !r ? 'no council ' + (m < FIRST_MONTH ? 'history' : 'row') + ' in ' + mLabel(m) : !(r.med12 > 0) ? 'no median in ' + mLabel(m) + (r.sales12 != null ? ' (' + r.sales12 + ' sales)' : '') : !r.hist && r.sales12 < MIN_SALES ? 'only ' + r.sales12 + ' sales in the 12 months to ' + mLabel(m) : '').filter(Boolean).join('; ');
+    if (pre) { res.status = 'fail'; res.why = 'no market series'; flags.push(['nocouncil', 'No usable council series (' + why + '); there is no capital-city fallback before ' + mLabel(FIRST_MONTH)]); return res; }
     const capB = S.forge.cap.get(row.cn.state + '|' + t + '|' + bm), capL = S.forge.cap.get(row.cn.state + '|' + t + '|' + L);
     if (capB && capL && capB.med12 > 0 && capL.med12 > 0) { b = capB; l = capL; res.series = 'capital';
       flags.push(['fallback', 'Thin council data (' + why + '): used the ' + capL.name + ' capital-city ' + TYPE_NAME[t].toLowerCase() + ' series']); }
@@ -846,12 +918,14 @@ function indexRow(row){
   res.status = 'indexed';
   return res;
 }
-const needsDv = row => !row.stand && (row.res.status === 'fail' || (row.res.status === 'indexed' && row.res.series === 'capital'));   /* a manual appraisal that stands needs none */
+const needsDv = row => row.res.rev !== 'man' && (row.res.status === 'fail' || (row.res.status === 'indexed' && row.res.series === 'capital'));   /* a manual valuation done needs none */
 const FLAG_CHIP = { sold: ['Sold', 'unk'], regsold: ['Register: sold', 'warn'], noprice: ['No price', 'bad'], nodate: ['No date', 'bad'], nosuburb: ['Suburb not matched', 'bad'],
   nocouncil: ['Council not found', 'bad'], fallback: ['Capital fallback', 'warn'], after: ['After latest data', 'info'], prehistory: ['Before 2018-07', 'bad'],
   large: ['Large move', 'warn'], typeinf: ['Type inferred', 'unk'], regmis: ['Register mismatch', 'warn'],
-  notype: ['No house/unit type', 'bad'], dup: ['Same address twice', 'warn'], lgadiff: ['Check council', 'warn'], noai: ['No AI value', 'unk'] };
-const REVIEW = f => f[0] !== 'typeinf' && f[0] !== 'noai';    /* "flagged" = any flag but an inferred type or a missing AI value */
+  notype: ['No house/unit type', 'bad'], dup: ['Same address twice', 'warn'], lgadiff: ['Check council', 'warn'], noai: [REV.noai, 'unk'],
+  s1: [REV.s1, 'bad'], s2: [REV.s2, 'warn'], nocheck: [REV.nocheck, 'warn'], history: ['Pre-2018 history', 'info'] };
+/* "flagged" = any flag but an inferred type, the history source, or what the review says (the review has its own counts) */
+const REVIEW = f => !['typeinf', 'history', 'noai', 's1', 's2', 'nocheck'].includes(f[0]);
 const resultText = row => { const r = row.res; return r.status === 'indexed' ? 'Indexed' + (r.series === 'capital' ? ' (capital-city fallback)' : '')
   : r.status === 'after' ? 'Kept at base value: ' + r.why : 'Not indexed: ' + r.why; };
 
@@ -871,7 +945,7 @@ async function run(){
     S.rows.forEach(r => { r.sub = matchSuburb(r); pickCouncil(r); checkRegisters(r); });
     await loadSeries(S.rows);
   } catch (e) { showErr('The market data could not be read: ' + (e.message || e)); renderMeta(); return; }
-  attachAi();
+  attachVals();
   S.rows.forEach(compute);
   renderMeta();
   $('#piResults').hidden = false;
@@ -881,53 +955,67 @@ async function run(){
 /* ═══ render ═════════════════════════════════════════════════════════════════ */
 function setMeta(html){ $('#piMeta').innerHTML = html; }
 function renderMeta(){
-  const A = S.ai, n = S.rows.length;
-  const ai = !n ? '' : A ? '<span>AI values: <b>' + esc(A.fileName) + '</b>, ' + A.hit + ' of ' + n + ' properties matched'
-      + [[A.all.filter(e => !e.used).length, 'not in the export'], [A.dup, 'repeats ignored'], [A.skip, 'rows with no value']].filter(p => p[0]).map(p => '; ' + p[1] + ': ' + p[0]).join('') + '</span>'
-    : S.aiOn ? '<span>AI values: <b>the export’s own column</b></span>' : '';
+  const n = S.rows.length, src = k => S.rows.filter(r => r.ai && r.ai.src === k).length;
+  const fileText = (A, extra) => '<b>' + esc(A.fileName) + '</b>, ' + A.hit + ' of ' + n + ' properties matched'
+    + extra.concat([[A.all.filter(e => !e.used).length, 'not in the export'], [A.dup, 'repeats ignored'], [A.skip, 'rows with no value']]).filter(p => p[0]).map(p => '; ' + p[1] + ': ' + p[0]).join('');
+  const aiParts = !n ? [] : [S.ai && fileText(S.ai, []), src('col') && '<b>the export’s own column</b> (' + src('col') + ')', src('man') && '<b>the export’s manual appraisal column</b> (' + src('man') + ')'].filter(Boolean);
+  const M = S.man, H = S.hist;
   setMeta('<span>Market data: <b>' + (S.latest ? esc(mLabel(S.latest)) : 'not loaded') + '</b> (Cotality Market Trends, council level, ' + esc(mLabel(FIRST_MONTH)) + ' on)</span>'
+    + (H ? '<span>Council history: <b>' + (H.first ? esc(mLabel(H.first) + ' to ' + mLabel(H.last)) : H.err ? 'could not be read' : 'not loaded') + '</b>' + (H.first ? ' (CoreLogic, for purchases before ' + esc(mLabel(FIRST_MONTH)) + ')' : '') + '</span>' : '')
     + '<span>Sold Check register: <b>' + esc(S.reg.scMsg) + '</b></span><span>IRR register: <b>' + esc(S.reg.irrMsg) + '</b></span>'
-    + (S.fileName && S.rows.length ? '<span>File: <b>' + esc(S.fileName) + '</b>, ' + S.rows.length + ' rows</span>' : '') + ai);
+    + (S.fileName && S.rows.length ? '<span>File: <b>' + esc(S.fileName) + '</b>, ' + S.rows.length + ' rows</span>' : '')
+    + (aiParts.length ? '<span>AI values: ' + aiParts.join('; ') + '</span>' : '')
+    + (M && n ? '<span>Manual valuations: ' + fileText(M, [[M.cur, 'current'], [M.hit - M.cur, 'dated before ' + mLabel(S.latest) + ', not used']]) + '</span>' : ''));
 }
 function showErr(msg){ $('#piErr').textContent = msg; $('#piErr').hidden = !msg; }
 function renderAll(){
-  if (!S.aiOn) S.view = 'work';                    /* the Two valuations view needs a second valuation */
-  const two = S.view === 'two';
-  $('#piViewBar').hidden = !S.aiOn; $('#fShowWrap').hidden = two; $('#fTwoWrap').hidden = !two;
+  if (!S.aiOn) S.view = 'work';                    /* the Checks view needs AI values */
+  const chk = S.view === 'chk', manCol = S.rows.some(r => r.rec.manVal > 0);
+  $('#piViewBar').hidden = !S.aiOn && !manCol; $('#fViewWrap').hidden = !S.aiOn; $('#fManWrap').hidden = !manCol;
+  $('#fRulesWrap').hidden = $('#fPassWrap').hidden = $('#btnMv').hidden = !S.aiOn;
+  $('#fShowWrap').hidden = chk; $('#fChkWrap').hidden = !chk;
   $('#fView').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === S.view));
+  $('#fMan').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.m === S.rules.manIs));
   renderStats(); renderTable();
 }
 const tile = (n, label, cls) => '<div class="pi-stat' + (cls ? ' ' + cls : '') + '"><b>' + n + '</b><span>' + label + '</span></div>';
-function pubLine(){
-  const rs = S.rows, k = s => rs.filter(r => r.res.pubSrc === s).length;
-  return '<b>To publish:</b> ' + [[k('manual'), 'manual appraisal'], [k('avg'), 'average of the two'], [k('idx'), 'indexed value only'], [k('ai'), 'AI value only'],
-    [rs.filter(r => r.res.pub == null && r.res.status !== 'sold').length, 'no value']].filter(p => p[0]).map(p => p[1] + ' ' + p[0]).join(' · ');
+const revChip = x => '<span class="chip ' + REV_CHIP[x.rev] + '"' + (NEEDS_MAN.includes(x.rev) ? ' title="' + esc((x.flags.find(f => f[0] === x.rev) || ['', ''])[1]) + '"' : '') + '>' + esc(REV[x.rev]) + '</span>';
+function revLine(){
+  return '<b>Checks:</b> ' + Object.keys(REV).map(k => [S.rows.filter(r => r.res.rev === k).length, REV[k]]).filter(p => p[0]).map(p => esc(p[1]) + ' ' + p[0]).join(' · ');
 }
-/* The Two valuations view (the research team's monthly review): the properties that have both an indexed value
-   and an AI value, how far apart the two are, which ones a person has already appraised, and what is published. */
-function twoStats(){
-  const rs = S.rows.filter(r => r.res.gap != null), g = rs.map(r => Math.abs(r.res.gapPct)).sort((a, b) => a - b);
-  const med = g.length ? (g[(g.length - 1) >> 1] + g[g.length >> 1]) / 2 : null, done = rs.filter(r => r.res.pubSrc === 'manual').length;
-  const band = (lo, hi) => g.filter(v => v >= lo && v < hi).length;
-  $('#piStats').innerHTML = tile(rs.length, 'Both valuations') + tile(rs.length - done, 'Still to appraise') + tile(done, 'Manual appraisal done') + tile(med == null ? '—' : (med * 100).toFixed(1) + '%', 'Median gap')
-    + tile(rs.filter(r => r.res.gap > 0).length, 'AI value higher') + tile(rs.filter(r => r.res.gap < 0).length, 'AI value lower') + tile(esc(mLabel(S.latest)), 'As at market data', 'asat');
+function pubLine(){
+  const rs = S.rows;
+  return '<b>To publish:</b> ' + Object.keys(PUB).map(k => [rs.filter(r => r.res.pubSrc === k).length, PUB[k][0]])
+    .concat([[rs.filter(r => r.res.pub == null && r.res.status !== 'sold').length, 'no value']]).filter(p => p[0]).map(p => esc(p[1]) + ' ' + p[0]).join(' · ');
+}
+/* The Checks view (Annual Vals meeting, 2026-12-09): every property with an AI value that is not sold, the price paid
+   and the indexed value it is checked against, the result of the two checks, the manual valuation and what is published. */
+const inChecks = r => r.res.ai != null && r.res.status !== 'sold';
+function chkStats(){
+  const rs = S.rows.filter(inChecks), n = k => rs.filter(r => r.res.rev === k).length;
+  const g = rs.filter(r => r.res.gap != null).map(r => Math.abs(r.res.gapPct)).sort((a, b) => a - b);
+  const med = g.length ? (g[(g.length - 1) >> 1] + g[g.length >> 1]) / 2 : null, band = (lo, hi) => g.filter(v => v >= lo && v < hi).length;
+  $('#piStats').innerHTML = tile(rs.length, 'AI values') + tile(n('s1'), REV.s1) + tile(n('s2'), REV.s2) + (n('nocheck') ? tile(n('nocheck'), REV.nocheck) : '') + tile(n('pass'), REV.pass) + tile(n('man'), REV.man)
+    + tile(med == null ? '—' : (med * 100).toFixed(1) + '%', 'Median gap') + tile(esc(mLabel(S.latest)), 'As at market data', 'asat');
   $('#piWhy').innerHTML = '<b>Gap between the two valuations:</b> under 5% ' + band(0, .05) + ' · 5% to 10% ' + band(.05, .1) + ' · 10% to 20% ' + band(.1, .2) + ' · 20% or more ' + band(.2, Infinity) + '<br>' + pubLine();
 }
-function twoHtml(r){
-  const x = r.res, a = r.addr, m = r.stand, sub = t => '<span class="sub">' + esc(t) + '</span>';
+function chkHtml(r){
+  const x = r.res, a = r.addr, m = r.man, sub = t => '<span class="sub">' + esc(t) + '</span>', dash = '<span class="pi-dash">—</span>';
   const where = r.sub ? r.sub.name + ' ' + r.sub.state + ' ' + (a.postcode || '') : [a.suburb, a.state, a.postcode].filter(Boolean).join(' ');
   /* the review's problem rows: sold per a register, or the same address twice */
   const warn = x.flags.filter(f => f[0] === 'regsold' || f[0] === 'dup').map(f => '<span class="chip warn" title="' + esc(f[1]) + '">' + esc(FLAG_CHIP[f[0]][0]) + '</span>').join('');
   return '<tr data-i="' + r.i + '"><td class="addr">' + esc(r.rec.name || '(no address)') + sub(where + (r.rec.recordId ? ' · ID ' + r.rec.recordId : '')) + (warn ? '<div style="margin-top:4px">' + warn + '</div>' : '') + '</td>'
-    + '<td class="num">' + money(r.base.value) + sub((r.base.src === 'Manual appraisal' ? 'Appraisal' : 'Purchase') + ' · ' + mLabel(r.baseMonth)) + '</td>'
-    + '<td class="num"><b>' + money(x.v1) + '</b>' + sub(x.status === 'indexed' ? 'as at ' + mLabel(S.latest) : 'base kept') + '</td>'
+    + '<td class="num">' + (r.price ? money(r.price) + (r.baseMonth ? sub(mLabel(r.baseMonth)) : sub('no purchase date')) : dash) + '</td>'
+    + '<td class="num">' + (x.v1 != null ? '<b>' + money(x.v1) + '</b>' + sub(x.status === 'indexed' ? 'as at ' + mLabel(S.latest) : 'price paid kept') : dash + sub(x.why)) + '</td>'
     + '<td class="num">' + money(x.ai) + (r.ai.date ? sub(mLabel(r.ai.date.slice(0, 7))) : '') + '</td>'
-    + '<td class="num">' + pct(x.gapPct) + sub((x.gap > 0 ? '+' : '') + money(x.gap)) + '</td>'
-    + '<td class="num">' + (m ? money(m.value) + sub(mLabel(m.date.slice(0, 7))) : '<span class="pi-dash">—</span>') + '</td>'
-    + '<td class="num"><b>' + money(x.pub) + '</b>' + sub(PUB[x.pubSrc][1]) + '</td></tr>';
+    + '<td class="num">' + (x.aiPct != null ? pc1(x.aiPct) : dash) + '</td>'
+    + '<td class="num">' + (x.gap != null ? pct(x.gapPct) + sub((x.gap > 0 ? '+' : '') + money(x.gap)) : dash) + '</td>'
+    + '<td class="num">' + (m ? money(m.value) + sub(m.date ? mLabel(m.date.slice(0, 7)) : 'undated') : dash) + '</td>'
+    + '<td>' + revChip(x) + '</td>'
+    + '<td class="num">' + (x.pub != null ? '<b>' + money(x.pub) + '</b>' + sub(PUB[x.pubSrc][1]) : dash) + '</td></tr>';
 }
 function renderStats(){
-  if (S.view === 'two') { twoStats(); return; }
+  if (S.view === 'chk') { chkStats(); return; }
   const rs = S.rows, c = s => rs.filter(r => r.res.status === s).length;
   const dv = rs.filter(needsDv).length, fl = rs.filter(r => r.res.flags.some(REVIEW)).length;
   $('#piStats').innerHTML = tile(rs.length, 'Properties') + tile(c('indexed'), 'Indexed') + tile(c('after'), 'Kept at base') + tile(c('sold'), 'Sold')
@@ -936,13 +1024,14 @@ function renderStats(){
   const cap = rs.filter(r => r.res.series === 'capital').length;
   $('#piWhy').innerHTML = (Object.keys(why).length ? '<b>Not indexed:</b> ' + Object.entries(why).sort((a, b) => b[1] - a[1]).map(([k, n]) => esc(k) + ' ' + n).join(' · ') : '<b>Every row was indexed.</b>')
     + (cap ? ' &nbsp;<b>Indexed on the capital-city fallback:</b> ' + cap : '') + ' &nbsp;Values are as at ' + esc(mLabel(S.latest)) + ' market data.';
-  if (S.aiOn) $('#piWhy').innerHTML += '<br>' + pubLine();
+  if (S.aiOn) $('#piWhy').innerHTML += '<br>' + revLine() + '<br>' + pubLine();
+  else if (rs.some(r => r.res.rev === 'man')) $('#piWhy').innerHTML += '<br>' + pubLine();
 }
 function visible(){
-  const q = S.q.trim().toLowerCase(), two = S.view === 'two';
+  const q = S.q.trim().toLowerCase(), chk = S.view === 'chk';
   return ranked(S.rows.filter(r => {
-    const s = r.res.status;
-    if (two) { if (r.res.gap == null || (S.two !== 'all' && (S.two === 'done') !== (r.res.pubSrc === 'manual'))) return false; }
+    const s = r.res.status, v = r.res.rev;
+    if (chk) { if (!inChecks(r) || (S.chk === 's1' ? v !== 's1' && v !== 'nocheck' : S.chk !== 'all' && v !== S.chk)) return false; }
     else {
     if (S.show === 'indexed' && s !== 'indexed') return false;
     if (S.show === 'not' && s === 'indexed') return false;
@@ -952,8 +1041,9 @@ function visible(){
     return !q || (r.rec.name + ' ' + r.rec.recordId + ' ' + (r.sub ? r.sub.name : '')).toLowerCase().includes(q);
   }));
 }
+/* the review's own flags are not repeated here: the status chip under the value to publish says them */
 function chips(row){
-  const seen = new Set();
+  const seen = new Set(['noai', 's1', 's2', 'nocheck']);
   return row.res.flags.filter(f => { if (seen.has(f[0])) return false; seen.add(f[0]); return true; })
     .map(f => '<span class="chip ' + FLAG_CHIP[f[0]][1] + '" title="' + esc(f[1]) + '">' + esc(FLAG_CHIP[f[0]][0]) + '</span>').join('')
     + (needsDv(row) ? '<span class="chip dv">Desktop valuation</span>' : '');
@@ -965,51 +1055,55 @@ function rowHtml(r){
   const val = x.status === 'indexed' || x.status === 'after' ? '<b>' + money(x.value) + '</b>' : '<span class="pi-dash">—</span>';
   const ch = x.change == null ? '<span class="pi-dash">—</span>' : '<span class="' + (x.change >= 0 ? 'pi-pos' : 'pi-neg') + '">' + pct(x.change) + '</span>';
   const dash = '<span class="pi-dash">—</span>';
-  /* the second valuation, the gap between the two, and what will be published: shown once any row has an AI value */
+  /* the AI value, the gap to the index, and what will be published with the check under it: shown once any row has an AI value */
   const two = !S.aiOn ? '' : '<td class="num">' + (x.ai != null ? money(x.ai) : dash) + '</td>'
     + '<td class="num">' + (x.gap == null ? dash : pct(x.gapPct) + '<span class="sub">' + (x.gap > 0 ? '+' : '') + money(x.gap) + '</span>') + '</td>'
-    + '<td class="num">' + (x.pub == null ? dash : '<b>' + money(x.pub) + '</b><span class="sub">' + esc(PUB[x.pubSrc][1]) + '</span>') + '</td>';
+    + '<td class="num">' + (x.pub == null ? dash : '<b>' + money(x.pub) + '</b><span class="sub">' + esc(PUB[x.pubSrc][1]) + '</span>') + (x.rev ? '<div>' + revChip(x) + '</div>' : '') + '</td>';
   return '<tr data-i="' + r.i + '"><td class="addr">' + esc(r.rec.name || '(no address)') + '<span class="sub">' + esc(where) + (r.rec.recordId ? ' · ID ' + esc(r.rec.recordId) : '') + '</span></td>'
     + '<td><button type="button" class="pi-type' + (r.typeHand ? ' hand' : '') + '" data-flip="' + r.i + '" title="Switch house / unit (' + esc(r.typeHand ? 'set by hand' : r.typeWhy) + ')">' + typeLabel(r) + '</button></td>'
     + '<td>' + (council ? esc(council) : '<span class="pi-dash">—</span>') + '</td>'
-    + '<td class="num">' + (r.base ? money(r.base.value) + '<span class="sub">' + esc(r.base.src === 'Manual appraisal' ? 'Appraisal' : 'Purchase') + ' · ' + esc(mLabel(r.baseMonth)) + '</span>' : '<span class="pi-dash">—</span>') + '</td>'
+    + '<td class="num">' + (r.base ? money(r.base.value) + '<span class="sub">Purchase · ' + esc(mLabel(r.baseMonth)) + '</span>' : '<span class="pi-dash">—</span>') + '</td>'
     + '<td class="num">' + ch + '</td>'
     + '<td class="num">' + val + '<span class="sub">' + esc(x.status === 'indexed' ? 'as at ' + mLabel(S.latest) : x.status === 'after' ? 'base kept' : x.why) + '</span></td>' + two
     + '<td class="num">' + (r.rec.curVal > 0 ? money(r.rec.curVal) : '<span class="pi-dash">—</span>') + '</td>'
     + '<td class="flags">' + chips(r) + '</td></tr>';
 }
 function renderTable(){
-  const list = visible(), two = S.view === 'two';
+  const list = visible(), chk = S.view === 'chk';
   $('#fSortWrap').hidden = !S.aiOn;
-  $('#piCount').innerHTML = '<span><b>' + list.length + '</b> of ' + S.rows.length + (two ? ' properties shown: the ones with both an indexed value and an AI value.' : ' rows shown.') + ' Click a row to see how its value was worked out.</span>';
-  $('#piWrap').innerHTML = list.length ? '<table class="pi"><thead><tr>' + (two ? '<th>Property</th><th class="num">Base</th><th class="num">Indexed value</th><th class="num">AI value</th><th class="num">Gap</th><th class="num">Manual appraisal</th><th class="num">To publish</th>'
+  $('#piCount').innerHTML = '<span><b>' + list.length + '</b> of ' + S.rows.length + (chk ? ' properties shown: the ones with an AI value that are not sold.' : ' rows shown.') + ' Click a row to see how its value was worked out.</span>';
+  $('#piWrap').innerHTML = list.length ? '<table class="pi"><thead><tr>' + (chk ? '<th>Property</th><th class="num">Price paid</th><th class="num">Indexed value</th><th class="num">AI value</th><th class="num">AI ÷ price</th><th class="num">Gap to the index</th><th class="num">Manual valuation</th><th>Check</th><th class="num">To publish</th>'
     : '<th>Property</th><th>Type</th><th>Council</th><th class="num">Base</th><th class="num">Change</th><th class="num">Indexed value</th>' + (S.aiOn ? '<th class="num">AI value</th><th class="num">Gap</th><th class="num">To publish</th>' : '') + '<th class="num">HubSpot now</th><th>Flags</th>') + '</tr></thead><tbody>'
-    + list.map(two ? twoHtml : rowHtml).join('') + '</tbody></table>' : '<div class="pi-empty">No rows match.</div>';
+    + list.map(chk ? chkHtml : rowHtml).join('') + '</tbody></table>' : '<div class="pi-empty">No rows match.</div>';
 }
 
 /* ═══ explain ═══════════════════════════════════════════════════════════════ */
 function kv(rows){ return '<dl class="pi-kv">' + rows.filter(Boolean).map(([k, v]) => '<dt>' + esc(k) + '</dt><dd>' + (v == null || v === '' ? '<span class="pi-dash">—</span>' : v) + '</dd>').join('') + '</dl>'; }
 function sec(title, html){ return '<div class="pi-sec"><h4>' + esc(title) + '</h4>' + html + '</div>'; }
+/* a history median (before July 2018) says where it is from; it carries no sales count of its own */
 function seriesRow(label, m, r, used){
-  return '<tr' + (used ? '' : ' class="off"') + '><td>' + esc(label) + '</td><td>' + esc(mLabel(m)) + '</td><td>' + (r ? esc(r.name) : '<span class="pi-dash">no row</span>') + '</td><td class="num">'
+  return '<tr' + (used ? '' : ' class="off"') + '><td>' + esc(r && r.hist ? label + ' history' : label) + '</td><td>' + esc(mLabel(m)) + '</td><td>' + (r ? esc(r.name) + (r.hist ? ' <span class="pi-dash">· ' + esc(histWhy(r)) + '</span>' : '') : '<span class="pi-dash">no row</span>') + '</td><td class="num">'
     + (r && r.med12 > 0 ? money(r.med12) : '—') + '</td><td class="num">' + (r && r.sales12 != null ? r.sales12 : '—') + '</td></tr>';
 }
 function explain(i){
   const row = S.rows.find(r => r.i === i); if (!row) return;
   S.openI = i;
-  const x = row.res, L = S.latest, a = row.addr, st = row.stand;
+  const x = row.res, L = S.latest, a = row.addr, m = row.man, R = S.rules;
   $('#drTitle').textContent = row.rec.name || '(no address)';
   $('#drSub').textContent = (row.rec.recordId ? 'Record ID ' + row.rec.recordId : 'No record ID') + (row.rec.advisor ? ' · ' + row.rec.advisor : '');
-  let h = !S.aiOn ? '' : sec('Value to publish', '<div class="pi-big">' + (x.pub != null ? money(x.pub) : '—') + '<small>' + esc(x.pub != null ? PUB[x.pubSrc][0] : x.status === 'sold' ? 'Sold: nothing to publish' : 'No indexed value and no AI value') + '</small></div>'
-    + (x.ai != null || st ? '<div style="margin-top:8px">' + kv([st && ['Manual appraisal', money(st.value) + ' <span class="pi-dash">(' + esc(st.date) + ')</span>'],
-      ['Indexed value', x.v1 != null ? money(x.v1) : ''], x.ai != null && ['AI value', money(x.ai) + ' <span class="pi-dash">(' + esc(row.ai.by) + ')</span>'],
-      x.gap != null && ['Gap', (x.gap > 0 ? '+' : '') + money(x.gap) + ' (' + pct(x.gapPct) + ' of the indexed value)']]) + '</div>' : '')
-    + (st && x.pub != null ? '<div class="pi-note" style="margin-top:8px">The manual appraisal is dated in or after the latest market month, so it is published as it is. '
-      + (row.base !== st ? 'The indexed value is worked from the purchase price, so the gap compares two separate valuations.' : (row.pur ? 'Its purchase could not be indexed' : 'It has no usable purchase') + ', so the first valuation is the appraisal itself.') + '</div>' : ''));
+  const why = x.flags.find(f => f[0] === x.rev && NEEDS_MAN.includes(f[0]));
+  let h = !(S.aiOn || m) ? '' : sec('Value to publish', '<div class="pi-big">' + (x.pub != null ? money(x.pub) : '—') + '<small>' + esc(x.pub != null ? PUB[x.pubSrc][0] : x.status === 'sold' ? 'Sold: nothing to publish'
+      : NEEDS_MAN.includes(x.rev) ? 'Nothing to publish: it needs a manual valuation' : 'No indexed value and no AI value') + '</small></div>'
+    + '<div style="margin-top:8px">' + kv([x.rev && ['Check', revChip(x)], m && ['Manual valuation', money(m.value) + ' <span class="pi-dash">(' + esc(m.by) + ')</span>'],
+      ['Price paid', row.price ? money(row.price) : ''], ['Indexed value', x.v1 != null ? money(x.v1) : ''], x.ai != null && ['AI value', money(x.ai) + ' <span class="pi-dash">(' + esc(row.ai.by) + ')</span>'],
+      x.aiPct != null && ['AI ÷ price', pc1(x.aiPct) + ' <span class="pi-dash">(stage 1: ' + pc2(R.s1lo) + ' to ' + pc2(R.s1hi) + ')</span>'],
+      x.gap != null && ['Gap to the index', (x.gap > 0 ? '+' : '') + money(x.gap) + ' (' + pct(x.gapPct) + ' of the indexed value; stage 2: within ' + pc2(R.s2) + ')']]) + '</div>'
+    + (why ? '<div class="pi-note" style="margin-top:8px">' + esc(why[1]) + '.</div>' : m && x.status !== 'sold' ? '<div class="pi-note" style="margin-top:8px">A current manual valuation is published as it is.</div>' : ''));
   h += sec('Result', '<div class="pi-big">' + (x.value != null ? money(x.value) : '—') + '<small>' + esc(resultText(row)) + (x.value != null ? ' · as at ' + esc(mLabel(L)) + ' market data' : '') + '</small></div>');
-  h += sec('Base', row.base ? kv([['Base value', money(row.base.value)], ['Where from', esc(row.base.src) + ', ' + esc(row.base.dateSrc) + ' ' + esc(row.base.date)], ['Base month', esc(mLabel(row.baseMonth))]])
-    + (row.notes.length ? '<ul class="pi-flagl" style="margin-top:8px">' + row.notes.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul>' : '')
-    : '<div class="pi-calc">No base: ' + esc(!row.price ? 'the row has no usable purchase price' : 'the row has no usable contract or unconditional date') + ' and no dated manual appraisal.</div>');
+  const notes = row.notes.concat(row.valNotes || []);
+  h += sec('Base', (row.base ? kv([['Base value', money(row.base.value)], ['Where from', esc(row.base.src) + ', ' + esc(row.base.dateSrc) + ' ' + esc(row.base.date)], ['Base month', esc(mLabel(row.baseMonth))]])
+    : '<div class="pi-calc">No base: ' + esc(!row.price ? 'the row has no usable purchase price' : 'the row has no usable contract or unconditional date') + '.</div>')
+    + (notes.length ? '<ul class="pi-flagl" style="margin-top:8px">' + notes.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul>' : ''));
   const next = row.noType ? (!row.typeHand ? 'Set to house' : row.typeHand === 'H' ? 'Switch to unit' : 'Clear the type') : 'Switch to ' + (x.t === 'H' ? 'unit' : 'house');
   const typeLine = typeLabel(row) + ' — ' + esc(row.typeHand ? 'set by hand on this page (not saved)' : row.typeWhy) + ' <button type="button" class="pi-type" data-flip="' + row.i + '">' + next + '</button>';
   h += sec('Suburb and council', kv([['Address read as', esc([a.suburb || '(no comma before the suburb)', a.state, a.postcode].filter(Boolean).join(' ')) + (a.stateFrom === 'postcode' ? ' (state from the postcode)' : '')],
@@ -1021,7 +1115,8 @@ function explain(i){
       + seriesRow('Council', row.baseMonth, x.council.base, x.series === 'council') + seriesRow('Council', L, x.council.latest, x.series === 'council');
     if (x.series === 'capital') t += seriesRow('Capital city', row.baseMonth, x.b, true) + seriesRow('Capital city', L, x.l, true);
     t += '</tbody></table>';
-    h += sec('Market series (' + TYPE_NAME[x.t].toLowerCase() + 's)', t + (x.series === 'capital' ? '<div class="pi-note" style="margin-top:6px">The council series was thin or missing (fewer than ' + MIN_SALES + ' sales or no median at one end), so the capital-city series was used.</div>' : ''));
+    h += sec('Market series (' + TYPE_NAME[x.t].toLowerCase() + 's)', t + (x.series === 'capital' ? '<div class="pi-note" style="margin-top:6px">The council series was thin or missing (fewer than ' + MIN_SALES + ' sales or no median at one end), so the capital-city series was used.</div>'
+      : x.council.base && x.council.base.hist ? '<div class="pi-note" style="margin-top:6px">The Forge starts ' + esc(mLabel(FIRST_MONTH)) + ', so the purchase month’s median is from the council history (' + esc(mLabel(S.hist.first) + ' to ' + mLabel(S.hist.last)) + '). Growth before ' + esc(mLabel(S.hist.link)) + ' comes from the history and growth after it from the Forge; the two do not count the same sales, so the history is scaled to meet the Forge there. There is no capital-city fallback before ' + esc(mLabel(FIRST_MONTH)) + '.</div>' : ''));
   }
   if (x.status === 'indexed') h += sec('Working', '<div class="pi-calc">' + money(row.base.value) + ' × (' + money(x.l.med12) + ' ÷ ' + money(x.b.med12) + ')<br>= ' + money(row.base.value) + ' × ' + x.ratio.toFixed(4)
     + ' = ' + money(x.raw) + '<br>rounded to the nearest $1,000 = <b>' + money(x.value) + '</b><br>Change ' + pct(x.change) + ' over ' + x.months + ' months (' + pct(x.pa) + ' a year)</div>');
@@ -1031,7 +1126,7 @@ function explain(i){
   h += sec('Registers', kv([['Sold Check', S.reg.sc ? (row.reg.find(e => e.src === 'Sold Check') ? regLine(row.reg.find(e => e.src === 'Sold Check')) : 'no match') : esc(S.reg.scMsg)],
     ['IRR register', S.reg.irr ? (row.reg.find(e => e.src === 'IRR register') ? regLine(row.reg.find(e => e.src === 'IRR register')) : 'no match') : esc(S.reg.irrMsg)]]));
   h += sec('From the export', kv([['Purchase price', row.price ? money(row.price) : esc(row.rec.priceRaw == null ? '' : String(row.rec.priceRaw))], ['Contract date', esc(row.contract || String(row.rec.contractRaw == null ? '' : row.rec.contractRaw))],
-    ['Unconditional date', esc(row.uncond || String(row.rec.uncondRaw == null ? '' : row.rec.uncondRaw))], ['Manual appraisal', esc([row.rec.manValRaw, row.rec.manDateRaw].filter(v => !isBlank(v)).join(' on '))],
+    ['Unconditional date', esc(row.uncond || String(row.rec.uncondRaw == null ? '' : row.rec.uncondRaw))], ['Manual appraisal column', esc([row.rec.manValRaw, row.rec.manDateRaw].filter(v => !isBlank(v)).join(' on ')) + (row.rec.manVal > 0 ? ' <span class="pi-dash">(read as ' + (R.manIs === 'ai' ? 'an AI figure' : 'a manual valuation') + ')</span>' : '')],
     ['HubSpot value now', row.rec.curVal > 0 ? money(row.rec.curVal) : ''], ['Sold date', esc(row.soldDate || '')],
     S.map.lga >= 0 && ['LGA', esc(row.rec.lga)], S.map.ptype >= 0 && ['Property type', esc(row.rec.ptype)]]));
   $('#drBody').innerHTML = h;
@@ -1058,12 +1153,12 @@ function flip(i){
 
 /* ═══ downloads ═════════════════════════════════════════════════════════════ */
 /* Value To Publish is the column to import; the two valuations behind it follow */
-const CSV_COLS = ['Record ID', 'Name', 'Value To Publish', 'Value Source', 'Indexed Value', 'AI Value', 'Gap', 'Gap %', 'Result', 'Market Data As At', 'Base Value', 'Base Source', 'Base Date', 'Base Month', 'Property Type', 'Type Source',
+const CSV_COLS = ['Record ID', 'Name', 'Value To Publish', 'Value Source', 'Indexed Value', 'AI Value', 'Gap', 'Gap %', 'Check', 'AI Value % Of Price', 'Result', 'Market Data As At', 'Base Value', 'Base Source', 'Base Date', 'Base Month', 'Property Type', 'Type Source',
   'Council', 'Council Source', 'Series Used', 'Median At Base Month', 'Median At Latest Month', 'Index Ratio', 'Change %', 'Previous HubSpot Value', 'Needs Desktop Valuation', 'Flags', 'Advisor'];
 function csvRow(r){
   const x = r.res, idx = x.status === 'indexed', untyped = r.noType && !r.typeHand;
   return [r.rec.recordId, r.rec.name, x.pub != null ? x.pub : '', x.pub != null ? PUB[x.pubSrc][0] : '', x.value != null ? x.value : '',
-    x.ai != null ? x.ai : '', x.gap != null ? x.gap : '', x.gapPct != null ? +(x.gapPct * 100).toFixed(2) : '', resultText(r), monthEnd(S.latest),
+    x.ai != null ? x.ai : '', x.gap != null ? x.gap : '', x.gapPct != null ? +(x.gapPct * 100).toFixed(2) : '', x.rev ? REV[x.rev] : '', x.aiPct != null ? +(x.aiPct * 100).toFixed(2) : '', resultText(r), monthEnd(S.latest),
     r.base ? r.base.value : '', r.base ? r.base.src : '', r.base ? r.base.date : '', r.baseMonth || '', untyped ? '' : TYPE_NAME[x.t],
     r.typeHand ? 'set by hand' : untyped ? '' : r.typeSrc === 'address' ? 'inferred from the address' : r.typeWhy.replace(/^from the /, ''),
     r.cn ? r.cn.name : '', r.cn ? (r.cn.src === 'file' ? 'export’s LGA column' : 'suburb’s council') : '', idx ? (x.series === 'capital' ? x.l.name + ' capital-city series (fallback)' : 'Council') : '',
@@ -1113,9 +1208,9 @@ async function loadLogo(){
 /* Brand: Arial for office documents, Dark Teal ink, Dark Gray secondary text, Light Gray rules. */
 const X = { ink: 'FF171B24', gray: 'FF63666A', rule: 'FFD9D9D6', white: 'FFFFFFFF', teal: 'FF00A0B4' };
 const xfont = (size, bold, argb) => ({ name: 'Arial', size, bold: !!bold, color: { argb: argb || X.ink } });
-const DV_FMT = { money: '$#,##0', pct: '+0.0%;-0.0%;0.0%', date: 'd mmm yyyy' };
+const DV_FMT = { money: '$#,##0', pct: '+0.0%;-0.0%;0.0%', ratio: '0.0%', date: 'd mmm yyyy' };
 const dvWhy = r => r.res.status === 'indexed' ? 'Too few council sales: indexed on the ' + r.res.l.name + ' capital-city series' : r.res.why.charAt(0).toUpperCase() + r.res.why.slice(1);
-/* h: heading · w: width · t: id | money | pct | date (else text) · wrap · b: bold · opt: left out when no row has one · on: left out unless it says yes */
+/* h: heading · w: width · t: id | money | pct | ratio | date (else text) · wrap · b: bold · opt: left out when no row has one · on: left out unless it says yes */
 const XC = {
   id: { h: 'Record ID', w: 15, t: 'id', v: r => r.rec.recordId },
   name: { h: 'Property', w: 50, wrap: true, b: true, v: r => r.rec.name },
@@ -1129,28 +1224,40 @@ const XC = {
   /* the second valuation, and what will be published: only once any row has an AI value */
   ai: { h: 'AI value', w: 14, t: 'money', opt: true, v: r => r.res.ai },
   gap: { h: 'Gap', w: 10, t: 'pct', opt: true, v: r => r.res.gapPct },
+  rev: { h: 'Check', w: 22, wrap: true, on: () => S.aiOn, v: r => r.res.rev ? REV[r.res.rev] : '' },
   pub: { h: 'Value to publish', w: 16, t: 'money', b: true, on: () => S.aiOn, v: r => r.res.pub },
   pubSrc: { h: 'Value source', w: 26, wrap: true, on: () => S.aiOn, v: r => r.res.pub != null ? PUB[r.res.pubSrc][0] : '' },
-  /* the flags, one a line, less the ones that only say the result again */
-  notes: { h: 'Notes', w: 50, wrap: true, opt: true, v: r => r.res.flags.filter(f => !['typeinf', 'notype', 'prehistory', 'after'].includes(f[0])).map(f => f[1]).filter(t => t.toLowerCase() !== r.res.why.toLowerCase()).join('\n') },
+  /* the flags, one a line, less the ones that only say the result or the check again */
+  notes: { h: 'Notes', w: 50, wrap: true, opt: true, v: r => r.res.flags.filter(f => !['typeinf', 'notype', 'prehistory', 'after', 's1', 's2', 'nocheck'].includes(f[0])).map(f => f[1]).filter(t => t.toLowerCase() !== r.res.why.toLowerCase()).join('\n') },
   advisor: { h: 'Advisor', w: 18, wrap: true, opt: true, v: r => r.rec.advisor },
 };
-/* The two workbooks: the desktop-valuation list, and every row. The second is for reading; HubSpot's
-   import wants the headings in row 1 of a plain file, which is what the CSV is. */
+/* The three workbooks: the desktop-valuation list, the manual-valuation list, and every row. The last is for reading;
+   HubSpot's import wants the headings in row 1 of a plain file, which is what the CSV is. */
+const rulesText = () => { const R = S.rules; return 'Stage 1: the AI value is from ' + pc2(R.s1lo) + ' to ' + pc2(R.s1hi) + ' of the price paid. Stage 2: it is within ' + pc2(R.s2) + ' of the indexed value.'; };
+/* stage 1 failures first, then the biggest gap (rows with no gap after), then the file's order */
+const mvOrder = list => list.slice().sort((a, b) => (a.res.rev === 's1' ? 0 : 1) - (b.res.rev === 's1' ? 0 : 1) || (a.res.gapPct == null) - (b.res.gapPct == null)
+  || (a.res.gapPct != null && b.res.gapPct != null ? Math.abs(b.res.gapPct) - Math.abs(a.res.gapPct) : 0) || a.i - b.i);
 const XL = {
   dv: { file: 'desktop-valuations', sheet: 'Desktop valuations', title: 'Desktop valuation list', rows: () => S.rows.filter(needsDv),
     cols: [XC.id, XC.name, XC.council, XC.type, { h: 'Why it needs a valuation', w: 34, wrap: true, v: dvWhy }, XC.base, XC.baseFrom, XC.baseDate,
       { h: 'Indexed value (capital-city series)', w: 17, t: 'money', opt: true, v: r => r.res.value }, XC.change, XC.ai, XC.hub, XC.notes, XC.advisor],
     sub: rows => rows.length + (rows.length === 1 ? ' property' : ' properties'),
-    note: 'On this list: properties the tool did not index, and properties indexed on a capital-city series because their council had too few sales. Base value is the purchase price, or a newer manual appraisal.' },
+    note: 'On this list: properties the tool did not index, and properties indexed on a capital-city series because their council had too few sales, less those whose manual valuation is done. Base value is the purchase price.' },
+  mv: { file: 'manual-valuations', sheet: 'Manual valuations', title: 'Manual valuation list', rows: () => mvOrder(S.rows.filter(r => NEEDS_MAN.includes(r.res.rev))),
+    cols: [XC.id, XC.name, XC.council, XC.type, { h: 'Check', w: 22, wrap: true, v: r => REV[r.res.rev] }, { h: 'Why', w: 42, wrap: true, v: r => (r.res.flags.find(f => f[0] === r.res.rev) || ['', ''])[1] },
+      { h: 'Price paid', w: 14, t: 'money', v: r => r.price }, { h: 'Purchase date', w: 13, t: 'date', v: r => r.contract || r.uncond }, XC.ai, { h: 'AI ÷ price', w: 10, t: 'ratio', v: r => r.res.aiPct },
+      { h: 'Indexed value', w: 15, t: 'money', opt: true, v: r => r.res.v1 }, XC.gap, XC.hub, XC.notes, XC.advisor],
+    sub: rows => rows.length + (rows.length === 1 ? ' property' : ' properties'),
+    get note(){ return 'On this list: properties whose AI value failed a check, or could not be checked, so nothing is published for them until a person values them by hand. Stage 1 failures first, then the biggest gap. ' + rulesText(); } },
   all: { file: 'results', sheet: 'Indexed values', title: 'Portfolio indexation', rows: () => ranked(S.rows),      /* in the Order on screen: the review list */
     cols: [XC.id, XC.name, XC.council, XC.type, { h: 'Result', w: 36, wrap: true, v: resultText }, XC.base, XC.baseFrom, XC.baseDate,
-      { h: 'Indexed value', w: 15, t: 'money', b: true, v: r => r.res.value }, XC.change, XC.ai, XC.gap, XC.pub, XC.pubSrc, XC.hub, XC.notes, XC.advisor],
-    note2: 'Gap = the AI value less the indexed value, as a share of the indexed value. Value to publish = a manual appraisal dated in or after the latest market month; otherwise the average of the indexed value and the AI value, rounded to the nearest $1,000; with only one of the two, that one. Where a manual appraisal stands, the indexed value is worked from the purchase price.',
+      { h: 'Indexed value', w: 15, t: 'money', b: true, v: r => r.res.value }, XC.change, XC.ai, XC.gap, XC.rev, XC.pub, XC.pubSrc, XC.hub, XC.notes, XC.advisor],
+    get note2(){ const R = S.rules; return 'Gap = the AI value less the indexed value, as a share of the indexed value. Check: ' + rulesText() + ' Value to publish = a current manual valuation as it is; otherwise, with no AI value, the indexed value; a row that fails a check or cannot be checked has none until it is valued by hand; a row that passes both has '
+      + (R.pass === 'ai' ? 'the AI value, rounded to the nearest $1,000.' : R.pass === 'avg' ? 'the average of the indexed value and the AI value, rounded to the nearest $1,000.' : 'the indexed value.'); },
     sub: rows => { const n = s => rows.filter(r => r.res.status === s).length;
       return [[rows.length, rows.length === 1 ? 'property' : 'properties'], [n('indexed'), 'indexed'], [n('after'), 'kept at base'], [n('sold'), 'sold'], [n('fail'), 'not indexed']]
         .filter((p, i) => !i || p[0]).map(p => p[0].toLocaleString('en-AU') + ' ' + p[1]).join(' · '); },
-    note: 'Indexed value = base value × (the council’s 12-month median sale price in the latest month ÷ the same council’s median in the base month), rounded once to the nearest $1,000. Base value is the purchase price, or a newer manual appraisal.' },
+    note: 'Indexed value = base value × (the council’s 12-month median sale price in the latest month ÷ the same council’s median in the base month), rounded once to the nearest $1,000. Base value is the purchase price; before July 2018 the base month’s median is from the CoreLogic council history.' },
 };
 /* The lines a text takes in a wrapped column, measured word by word in the cell's own font, so a row
    is made tall enough to show all of it (a spreadsheet does not grow a row it is given a height for).
@@ -1179,7 +1286,7 @@ function listWorkbook(L, rows, logo){
   Object.assign(ws.getCell(2, 1), { value: L.title, font: xfont(14, true), alignment: { vertical: 'middle' } });
   Object.assign(ws.getCell(3, 1), { value: L.sub(rows) + ' · market data to ' + mLabel(S.latest) + ' · downloaded ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear(),
     font: xfont(9, false, X.gray), alignment: { vertical: 'middle' } });
-  const right = c => c.t === 'money' || c.t === 'pct' || c.t === 'date';
+  const right = c => c.t === 'money' || c.t === 'pct' || c.t === 'ratio' || c.t === 'date';
   ws.getRow(H0).height = 30;
   cols.forEach((c, i) => Object.assign(ws.getCell(H0, i + 1), { value: c.h, font: xfont(9, true, X.white), fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: X.ink } },
     alignment: { horizontal: right(c) ? 'right' : 'left', vertical: 'middle', wrapText: true, indent: right(c) ? 0 : 1 } }));
@@ -1217,7 +1324,7 @@ async function downloadXlsx(L, btn){
   btn.disabled = false;
 }
 function clearAll(){
-  S.fileName = ''; S.head = []; S.body = []; S.rows = []; S.map = {}; S.ai = S.aiPick = null; S.aiOn = false; S.view = 'work';
+  S.fileName = ''; S.head = []; S.body = []; S.rows = []; S.map = {}; S.ai = S.man = S.pick = S.hist = null; S.aiOn = false; S.view = 'work';
   $('#piResults').hidden = true; $('#piMap').hidden = true; $('#piWrap').innerHTML = ''; showDrawer(false); showErr(''); renderMeta();
 }
 
@@ -1239,12 +1346,22 @@ function wire(){
   $('#btnCsv').addEventListener('click', () => download(S.rows, 'portfolio-indexation-hubspot'));
   $('#btnDv').addEventListener('click', e => downloadXlsx(XL.dv, e.currentTarget));
   $('#btnXl').addEventListener('click', e => downloadXlsx(XL.all, e.currentTarget));
+  $('#btnMv').addEventListener('click', e => downloadXlsx(XL.mv, e.currentTarget));
   $('#btnAi').addEventListener('click', () => $('#piAiFile').click());
-  $('#piAiFile').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; if (f) readAiFile(f); });
+  $('#piAiFile').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; if (f) readValFile(f, 'ai'); });
+  $('#btnMan').addEventListener('click', () => $('#piManFile').click());
+  $('#piManFile').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; if (f) readValFile(f, 'man'); });
+  /* the review's settings: every change recounts at once from what is in memory (no database read, no reload) */
+  $('#fMan').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.rules.manIs = b.dataset.m; attachVals(); recount(); });
+  [['#rS1lo', 's1lo', 1, 100, 'Stage 1’s low end'], ['#rS1hi', 's1hi', 100, 1000, 'Stage 1’s high end'], ['#rS2', 's2', 0, 100, 'Stage 2’s gap']].forEach(([id, k, lo, hi, name]) =>
+    $(id).addEventListener('change', e => { const t = e.target.value.trim(), v = Number(t);
+      if (!t || !isFinite(v) || v < lo || v > hi) { fillRules(); toast(name + ' must be a number from ' + lo + ' to ' + hi + ' (per cent)', true); return; }
+      S.rules[k] = v / 100; recount(); }));
+  $('#rPass').addEventListener('change', e => { S.rules.pass = e.target.value; recount(); });
   $('#fSort').addEventListener('change', e => { S.sort = e.target.value; renderTable(); });
   $('#fView').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.view = b.dataset.v; renderAll(); });
-  $('#fTwo').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
-    $('#fTwo').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); S.two = b.dataset.f; renderTable(); });
+  $('#fChk').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+    $('#fChk').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); S.chk = b.dataset.f; renderTable(); });
   $('#btnCols').addEventListener('click', () => renderMap(false));
   $('#btnClear').addEventListener('click', clearAll);
   $('#drClose').addEventListener('click', () => showDrawer(false));
@@ -1252,9 +1369,12 @@ function wire(){
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#dr').classList.contains('on')) showDrawer(false); });
 }
 function fillRules(){
-  const v = { min: MIN_SALES, big: BIG_MOVE * 100, bigpa: BIG_MOVE_PA * 100, fall: BIG_FALL * 100, slack: DATE_SLACK_DAYS };
+  const R = S.rules, p = k => +(R[k] * 100).toFixed(4);
+  const v = { min: MIN_SALES, big: BIG_MOVE * 100, bigpa: BIG_MOVE_PA * 100, fall: BIG_FALL * 100, slack: DATE_SLACK_DAYS, s1lo: p('s1lo'), s1hi: p('s1hi'), s2: p('s2') };
   document.querySelectorAll('#piNote [data-k]').forEach(el => { el.textContent = v[el.dataset.k]; });
+  $('#rS1lo').value = v.s1lo; $('#rS1hi').value = v.s1hi; $('#rS2').value = v.s2; $('#rPass').value = R.pass;
 }
+function recount(){ S.rows.forEach(compute); renderMeta(); renderAll(); fillRules(); if (S.openI != null) explain(S.openI); }
 
 async function boot(){
   fillRules(); wire();

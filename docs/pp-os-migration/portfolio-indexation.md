@@ -2,8 +2,9 @@
 
 The hub's Portfolio Indexation (`tools/portfolio-indexation.html`, Vault section, built 2026-12-08) re-values every client
 property for the January portfolio reviews. Someone uploads the HubSpot export. The page indexes each property from its purchase
-price (or a later manual appraisal) by the move in its council's Cotality 12-month median sale price since then. It shows how
-every figure was worked out and writes a CSV, keyed on Record ID, for import back into HubSpot.
+price by the move in its council's Cotality 12-month median sale price since then. With AI appraisal figures it puts each one
+through two checks (the Annual Vals meeting of 9 December 2026) and works out the value to publish. It shows how every figure
+was worked out and writes a CSV, keyed on Record ID, for import back into HubSpot.
 
 Why it exists. Van, 2026-12-08: the hub does the indexation; HubSpot supplies the list and receives the results. Indexing a
 value month by month from the previous month's figure loses or doubles growth when a month is skipped or re-run, compounds
@@ -14,9 +15,10 @@ value was reached. This page works each value out from its base in one step and 
 |---|---|
 | The tool (all client code, one file) | `tools/portfolio-indexation.html` |
 | Market data | `public.forge_cl_suburbs` (migration `083_forge_cl_suburbs.sql`), read only |
+| Council history before July 2018 | `public.forge_cotality`, row `id = 'cl_lga_history'` (one row, loaded outside this repo), read only |
 | Registers it cross-checks | `public.sold_check_properties` (mig 126), `public.irr_book` (mig 131 / 136), read only |
 | Registry / hub entries | `shared/tool-registry.js` key `portfolio-indexation` (sec `vault`); `index.html` Vault card + search entry |
-| QA scripts (gitignored) | `scratch/portfolio-indexation/` (`page-check.mjs`, `check-numbers.mjs`, `synthetic.mjs`, `build-fixture.mjs`) |
+| QA scripts (gitignored) | `scratch/portfolio-indexation/` (`page-check.mjs`, `check-numbers.mjs`, `synthetic.mjs`, `build-fixture.mjs`, `real-run.mjs`) |
 
 No migration, no table, no write. The page only reads.
 
@@ -29,17 +31,50 @@ nearest $1,000. It is worked out again from the base on every run, with no chain
   or units (`'U'`).
 - **Latest month** = the newest council month in the Forge (`max(month)` where `level = 'lga'`). Every value is labelled "as at
   <Mon YYYY> market data", and the CSV carries the month-end date (`Market Data As At`, e.g. `2026-08-31`).
-- **Base** = the purchase price at the contract-date month. When there is no contract date, the unconditional date is used. If
-  the row has a manual appraisal value and date after the purchase date, the appraisal at its month is the base instead. An
-  appraisal older than the purchase is ignored, with a note. An appraisal with no readable date is ignored, with a note. When
-  there is no usable purchase but a dated appraisal exists, the appraisal is the base.
-- **Bought in or after the latest month**: not indexed. The value is the base, flagged "bought after the latest market data".
-- **Before 2018-07** (the Forge's first council month), with no later appraisal: not indexed, flagged "no market data for the
-  purchase month — needs a manual appraisal". The Forge has no monthly council history before July 2018. The CoreLogic
-  CSTDAT4294 extract (1980–2018) was only ever stored as the first median per place (`forge_cotality/cl_start_medians`), the
-  8 capitals (`cl_capital_history`) and about 200 composite regions (`cl_region_history`), so none of it gives a council's median
-  in a given month. Its raw council file (`CSTDAT4294-LGA_1980-2018.csv`) sits only on Van's machine. A one-off build of a
-  monthly council history row from that file would let pre-2018 purchases be indexed. Not done.
+- **Base** = the purchase price at the contract-date month. When there is no contract date, the unconditional date is used. It
+  is the only base (9 December 2026): a manual appraisal or valuation is never indexed. A row with no usable purchase price or
+  date is not indexed ("no purchase price" / "no purchase date").
+- **Bought in or after the latest month**: not indexed. The value is the purchase price, flagged "bought after the latest market
+  data".
+- **Before 2018-07** (the Forge's first council month): the base month's median comes from the council history (next section).
+  The latest month's median is still the Forge's, with its 20-sales rule.
+
+### Before July 2018: the council history
+
+The Forge has no council data before July 2018. One row holds a monthly council history for January 2010 to June 2018, built
+outside this repo from the CoreLogic CSTDAT4294 council file (the data is licensed and this repo is public, so none of it is
+committed, and the synthetic test row is made up):
+
+```
+forge_cotality  id = 'cl_lga_history'  data =
+{ "built": "2026-12-10", "source": "CoreLogic CSTDAT4294 council history", "first": "2010-01", "last": "2018-06",
+  "minSales": 20, "link": "2018-08",
+  "states": { "QLD": [ { "n": "Brisbane", "t": "H", "from": "2010-01", "k": 1.012, "m": [541000, 540000, null, …] }, … ], … } }
+```
+
+`n` is the council as the history spells it, `t` house or unit, `m[i]` the 12-month median for month `from` + i. The history
+keeps only medians resting on `minSales` (20) or more sales and stores null for the rest; it carries no sales counts. Each
+series is scaled by `k` so that it meets the Forge's series at `link` (August 2018): the two sources do not count the same
+sales, so growth before the join comes from the history and growth after it from the Forge. `m` is already scaled: the page
+uses it as stored and never multiplies by `k` again; `k` is shown only to say what was done. A council with no June 2018
+history median or no August 2018 Forge median has no linked history, so it is not in the row.
+
+How the page reads it (`loadHistory`): lazily, once per run, only when some row that is not sold has a purchase month before
+July 2018, and only the states those rows need, with a json path select and aliases, never the whole `data` value:
+
+```
+sb.from('forge_cotality').select('first:data->first,last:data->last,minSales:data->minSales,link:data->link,VIC:data->states->VIC')
+  .eq('id', 'cl_lga_history').maybeSingle()
+```
+
+Each series is mapped to the page's own `councilKey(state, n)` and the needed months go into the same lookup the Forge rows use
+(`S.forge.lga`), marked `hist` with its `k`. A history median is usable when it is above zero. There is **no capital-city
+fallback before July 2018**: no usable history median means "not indexed: no market series". A purchase month before the
+history's `first` is not indexed ("bought before Jan 2010, where the council history starts"); a history that could not be read
+or is not loaded leaves the row not indexed with a flag that says which. A row indexed this way carries the chip "Pre-2018
+history" (info, not counted as flagged), whose sentence names the base month's median, the history, its 20-sales rule and the
+`k` scaling at August 2018; the meta line shows the history's span, and the explain drawer's series table shows the history row
+for the base month.
 
 ### Which council, and the renames
 
@@ -93,16 +128,18 @@ desktop-valuation list.
 | Same address twice | the same number, street and suburb is on another row of the export |
 | Council not found | the suburb's council has no council row in the latest month, or neither council nor capital series is usable |
 | Capital fallback | thin or missing council data; the capital-city series was used |
-| After latest data | the base month is not before the latest month; the value is the base |
-| Before 2018-07 | no market data for the base month |
+| After latest data | the base month is not before the latest month; the value is the purchase price |
+| Before 2018-07 | bought before July 2018 and the council history is not loaded, could not be read, or starts after the purchase month |
+| Pre-2018 history | the base month's median is from the council history (info; does not count as flagged) |
 | Large move | change of ±20% or more at ±25% a year or faster, or any fall of 5% or more |
 | Type inferred | house or unit came from the address, not from the export's `Property Type` column or a register |
 | Register mismatch | register purchase price differs (to the dollar), or its purchase date is more than 90 days from both export dates |
+| Stage 1 / Stage 2 / Cannot be checked / No AI value | the review's result, with a sentence that states the figures (see below); none counts as flagged |
 
 **Needs a desktop valuation** = every row that could not be indexed (sold rows aside) plus every row indexed on the capital-city
-fallback. Large moves, inferred types, repeated addresses, council differences and register differences are review flags, not
-valuation triggers. "Flagged" in the summary
-counts rows with any flag except "Type inferred".
+fallback, less the rows whose manual valuation is done. Large moves, inferred types, repeated addresses, council differences and
+register differences are review flags, not valuation triggers. "Flagged" in the summary counts rows with any flag except "Type
+inferred", "Pre-2018 history" and the review's own results.
 
 ### House or unit
 
@@ -110,8 +147,7 @@ The order of preference:
 
 1. The export's `Property Type` column, when it has one: "H" / "U", or a word the IRR Calculator's `ptypeFromLabel` reads as a
    house or a unit. With that column present, a row whose cell is blank or anything else (commercial, industrial, acreage, a
-   development site) is **not indexed**: the residential series does not fit it, so it goes on the desktop-valuation list. A row
-   kept at its base (appraised or bought after the latest month) needs no type and is unaffected.
+   development site) is **not indexed**: the residential series does not fit it, so it goes on the desktop-valuation list.
 2. A matched register's type: IRR `ptype` H/U/D, or Sold Check `property_type` mapped by the IRR Calculator's `ptypeFromLabel`.
    A development site is read on the unit series, which is the IRR Calculator's rule.
 3. Otherwise the address, by the IRR Calculator's `ptypeFromName`: "12/34 …", "U12, …", or a Unit / Apt / Apartment / Flat /
@@ -119,61 +155,68 @@ The order of preference:
 
 The user can flip any row in the page, and set a type on a row that has none (not set → house → unit → not set). Neither is saved.
 
-## Two valuations, the gap and the value to publish
+## The two checks and the value to publish
 
-The research team's monthly review (set out 2026-12-08) puts two valuations on every property, ranks the properties by the
-gap between them, has a person appraise by hand from the biggest gap down, and at month end publishes the manual appraisal
-where there is one and the average of the two valuations everywhere else. On this page:
+The Annual Vals meeting of 9 December 2026 replaced the earlier rule (publish a standing manual appraisal, else the average of the
+indexed value and the AI value). On this page:
 
-- **Indexed value** is the first valuation (everything above). A row bought in or after the latest market month keeps its
-  purchase price, and that price is its first valuation.
-- **A manual appraisal that stands** (`row.stand`: dated in or after the latest market month) is what gets published. With
-  AI values in use it is no longer the base of the first valuation: kept at the appraisal the row would only be compared
-  with itself, and the first appraisal log held the very figures HubSpot's manual field already had. So `compute` indexes
-  such a row from its purchase (`row.pur`), and the gap is against that. When the purchase cannot be indexed (before the
-  Forge's first month, no suburb, no type, no series) the row stays at the appraisal (`row.purFail`), as it does without AI
-  values. Such a row is never on the desktop-valuation list. Without AI values nothing changes: the row is kept at its
-  appraisal. `loadSeries` reads the purchase month of these rows on every run, so adding the AI file needs no new query.
-- **AI value** is the second: an AI appraisal made outside the hub. The page runs no appraisal (the hub has no AI); it reads
-  the figures from a file added with "Add AI values", or from an `AI Appraisal Value` column in the export itself. The file is
-  a CSV or XLSX with a value column and a Record ID and/or address column, picked in a column step that is always shown
-  (`AI_FIELDS` holds the header names it guesses from). A row is matched to the export by Record ID, else by the registers'
-  address key (`addrKey`). When the file lists a property more than once, the figure with the newest date is used (the
-  optional `Date of the value` column); with no date column, the first. Repeats are counted. A file figure wins over the
-  export's column. The meta line says how many properties matched, how many figures are for a property not in the export,
-  how many repeats were ignored and how many rows had no value; a row with no property and no value (a sheet's unused,
-  pre-filled rows) is not counted. The guessed headings cover an appraisal log's own words: `Property`, `Appraised Price`,
-  `Date`. Only the first sheet of a workbook is read.
-- **Gap** = AI value − indexed value, in dollars and as a share of the indexed value.
-- **Order** (`ranked`): once any row has an AI value the list runs from the biggest gap down, by percent (default) or by
-  dollars, with "File order" as the third choice. Rows whose manual appraisal already stands come after the other gaps; rows
-  with no gap keep the file's order at the end. "Download results (Excel)" follows the order on screen, so it is the review
-  list.
-- **Value to publish** (`publish`, labels in `PUB`):
-  1. a manual appraisal dated in or after the latest market month stands as it is (`row.stand`);
-  2. otherwise the average of the indexed value and the AI value, rounded to the nearest $1,000;
-  3. with only one of the two, that one (an AI-only value is rounded to $1,000, and the row stays on the desktop-valuation list);
-  4. a sold row, or a row with neither, has none.
-
-  An older manual appraisal is the base of the indexed value and is averaged like any other row.
-- The manual appraisal is the export's own (`Current Appraisal Value (Manual)` + `Appraisal Date (Manual)`), so it is typed
-  into HubSpot and the export run again. The page takes no typed values: the upload is never saved, so a typed figure would
-  be lost on reload.
-- A row with no AI value, once AI values are in use, carries the chip "No AI value". It does not count as flagged.
-- **The Two valuations view** (`S.view`, the View choice above the tiles, shown once any row has an AI value; the page
-  stays on the indexation table until it is used). It lists only the properties that have both valuations, in the gap
-  order, with the columns `Property`, `Base`, `Indexed value`, `AI value` (and its month), `Gap`, `Manual appraisal` (and
-  its month) and `To publish`. A row carries a chip when a register says it is sold or its address is on the export twice.
-  Its tiles (`twoStats`): both valuations, still to appraise, manual appraisal done, median gap, AI value higher, AI value
-  lower. Under them, the gap in four bands (under 5%, 5% to 10%, 10% to 20%, 20% or more) and the to-publish totals. Its
-  Show choice: both valuations, still to appraise, manual appraisal done. The downloads are the same in both views.
+- **Indexed value** (everything above), always from the purchase. A row bought in or after the latest market month keeps its
+  purchase price, and that is its indexed value.
+- **AI value**: an AI appraisal made outside the hub. The page runs no appraisal (the hub has no AI); it reads figures made
+  elsewhere, first that applies: a file added with "Add AI values"; the export's `AI Appraisal Value` column; HubSpot's
+  manual appraisal column (`Current Appraisal Value (Manual)` + `Appraisal Date (Manual)`), which the meeting established
+  holds AI figures. Its date is optional there.
+- **HubSpot's manual appraisal column** (`S.rules.manIs`): a two-button control "HubSpot's manual appraisal column holds" →
+  "AI figures" (default) | "Manual valuations", shown whenever any export row has a figure in that column. Read as manual
+  valuations, a figure counts only when it is current: a readable date in or after the latest market month (`S.latest`). An
+  older or undated one is not used, and the row's notes say so.
+- **Manual valuations file** ("Add manual valuations"): read by the same loader, column step and matching as the AI file
+  (`readValFile(file, kind)`, `valFields(kind)`, `buildVals`, `attachVals`): Record ID, else address key; the newest dated
+  figure when a property is listed twice. A file figure counts when it is undated or current, and wins over the export's
+  column. The meta line counts matched, current, dated before the latest month (not used), not in the export, repeats.
+  A current manual valuation is `row.man = { value, date, by }`.
+- **Gap** = AI value − indexed value (`gap`), and as a share of the indexed value (`gapPct`).
+- **The review** (`review(row)`, after `indexRow` in `compute`), for every row that is not sold:
+  - Stage 1 (needs an AI value and a price): AI value ÷ price (`aiPct`) must be from `S.rules.s1lo` (80%) to `s1hi`
+    (200%). Exactly on an edge passes.
+  - Stage 2 (needs an AI value and an indexed value): |gapPct| must be at most `S.rules.s2` (5%). Exactly 5% passes. (The page
+    compares with a 1e-9 allowance so that floating point never fails an exact edge.)
+  - Status `res.rev`, first that applies (labels in `REV`):
+    1. `man` "Manual valuation done": a current manual valuation; published as it is (source "Manual valuation").
+    2. `noai` "No AI value": the indexed value is published, if any (source "Indexed value (no AI value)").
+    3. `s1` "Stage 1: outside the price range": nothing published.
+    4. `nocheck` "Cannot be checked": an AI value but no price or no indexed value; nothing published.
+    5. `s2` "Stage 2: over the gap to the index": nothing published.
+    6. `pass` "Passed both checks": published by `S.rules.pass`: `ai` (default) the AI value rounded to the nearest
+       $1,000; `avg` the average of the two, rounded to $1,000; `idx` the indexed value. The source names the choice and
+       "(passed both checks)" (`PUB`).
+  - `s1`, `s2` and `nocheck` mean "needs a manual valuation". Each carries a flag whose sentence states the figures, e.g.
+    "AI value $497,000 is 39.76% of the $1,250,000 paid: outside 80% to 200%".
+  - With no AI value anywhere (`S.aiOn` false) the page only indexes: no review columns, the indexed value is published (a
+    current manual valuation is still published as it is).
+- **Controls** (shown once there are AI values): three number boxes written as a sentence ("Stage 1: AI value from [80]% to
+  [200]% of the price paid · Stage 2: within [5]% of the indexed value") and a select "When both pass, publish" → "AI value" |
+  "Average of the two" | "Indexed value". Every change recounts at once from memory (`recount`), with no read and no reload.
+  Nonsense (low outside 1–100, high outside 100–1000, gap outside 0–100, not a number) restores the box and shows a toast.
+- **Order** (`ranked`): the biggest gap first, by percent (default) or dollars, or "File order". Rows whose manual valuation is
+  done come after the other gaps; rows with no gap keep the file's order at the end.
+- **Indexation view** with AI values: `AI value`, `Gap` and `To publish` columns, the status chip under the publish cell, and
+  two lines under the tiles counting each status and each publish source.
+- **Checks view** (`S.view = 'chk'`, the View choice): every row with an AI value that is not sold (a stage 1 failure may have
+  no indexed value). Columns `Property`, `Price paid` (and the purchase month), `Indexed value`, `AI value`, `AI ÷ price`,
+  `Gap to the index`, `Manual valuation`, `Check`, `To publish`. Tiles (`chkStats`): AI values, Stage 1, Stage 2, Cannot be
+  checked (only when not zero), Passed both checks, Manual valuation done, Median gap, As at market data; the gap in four bands
+  and the to-publish line under them. Its Show choice (`S.chk`): All, Stage 1 (with the rows that cannot be checked), Stage 2,
+  Passed both, Manual valuation done.
+- The page takes no typed values: the upload is never saved, so a typed figure would be lost on reload. Manual valuations
+  come from the export or the manual valuations file.
 
 ## Input
 
 HubSpot export, CSV or XLSX (first sheet, SheetJS 0.18.5 from the CDN, as in Sold Check). Columns are matched by header name.
 The ones used are `Record ID`, `Name` (the address), `Actual Purchase / Sale Price $`, `Contract Date`, `Unconditional Date`,
 `Current Appraisal Value (Manual)`, `Appraisal Date (Manual)`, `LGA`, `Property Type`, `Current Appraisal Value` (shown as
-"HubSpot now"), `AI Appraisal Value` (the second valuation, when the export carries it), `Sold Date` and `Advisor`. Only the first four are required; `LGA` and `Property Type` are used when present. If a needed column is not found, a mapping step lets the user pick it. The client account, rent and variance
+"HubSpot now"), `AI Appraisal Value` (an AI value, when the export carries it), `Sold Date` and `Advisor`. Only the first four are required; `LGA` and `Property Type` are used when present. If a needed column is not found, a mapping step lets the user pick it. The client account, rent and variance
 columns are not read.
 
 Addresses are read as `<street>, <Suburb>, <STATE or state name>, <postcode>` in any of its forms: "WA 6169", "Victoria",
@@ -194,7 +237,7 @@ postcodes and punctuation dropped.
 
 ## Privacy
 
-The uploaded file, and the AI values file, live in the tab's memory only. Nothing from them is saved to Supabase, localStorage, sessionStorage, telemetry
+The uploaded file, the AI values file and the manual valuations file live in the tab's memory only. Nothing from them is saved to Supabase, localStorage, sessionStorage, telemetry
 or logs, and a reload clears it. The page writes nothing to the database. Its only filters are postcodes, or a suburb name when
 an address has no postcode, used to read market data. The council list for the `LGA` column is read whole (by level and month),
 so no council name from the file is sent. QA asserts all of this: storage writes, console and every query were
@@ -205,13 +248,15 @@ script itself (no referrer, nothing from the file).
 
 - **Download CSV for HubSpot** (`portfolio-indexation-hubspot-as-at-YYYY-MM.csv`, every row, always in the file's order).
   Columns: `Record ID`, `Name`, `Value To Publish` (the column to import; blank for a sold row or a row with no value),
-  `Value Source` (`Manual appraisal`, `Average of the indexed value and the AI value`, `Indexed value (no AI value)` or
-  `AI value (not indexed)`), `Indexed Value` (blank when not indexed), `AI Value`, `Gap`, `Gap %`, `Result`, `Market Data As At`, `Base Value`, `Base Source`, `Base Date`,
+  `Value Source` (`Manual valuation`, `AI value (passed both checks)`, `Average of the indexed value and the AI value (passed
+  both checks)`, `Indexed value (passed both checks)` or `Indexed value (no AI value)`; blank, with a blank value, on a row
+  that fails a check or cannot be checked), `Indexed Value` (blank when not indexed), `AI Value`, `Gap`, `Gap %`, `Check`
+  (the status label), `AI Value % Of Price`, `Result`, `Market Data As At`, `Base Value`, `Base Source`, `Base Date`,
   `Base Month`, `Property Type`, `Type Source`, `Council`, `Council Source`, `Series Used`, `Median At Base Month`, `Median At Latest Month`,
   `Index Ratio`, `Change %`, `Previous HubSpot Value`, `Needs Desktop Valuation`, `Flags`, `Advisor`. Dates are ISO. The file
   is UTF-8 with a BOM, and text cells starting with `= + - @` are prefixed with `'`.
 - **Download desktop valuations** (`portfolio-indexation-desktop-valuations-as-at-YYYY-MM.xlsx`, only the rows that need
-  one). A person reads this list, so it is a formatted workbook, not a CSV: a CSV opened in a spreadsheet showed cut-off
+  one, less those whose manual valuation is done). A person reads this list, so it is a formatted workbook, not a CSV: a CSV opened in a spreadsheet showed cut-off
   columns, bare numbers and long record IDs in scientific notation. One sheet, built in the browser with ExcelJS 4.4.0 (the
   Data Extractor's loader, hash-pinned, fetched on the first download):
   - logo, title, and one line with the row count, the market-data month and the download date; then the table;
@@ -234,8 +279,14 @@ script itself (no referrer, nothing from the file).
   the reason and `Indexed value` (bold) in place of the capital-city one; `Notes` also drops the flag that only repeats
   "after the latest data". It is not the import file: HubSpot's import wants one sheet with the headings in row 1, and this
   sheet opens with a logo and title. The CSV stays the file to import. Once any row has an AI value it gains `AI value`,
-  `Gap`, `Value to publish` (bold) and `Value source` after `Change`, its rows follow the Order on screen, and its footnote
-  states the gap and publish rules. The desktop-valuation list gains `AI value` where a listed row has one.
+  `Gap`, `Check`, `Value to publish` (bold) and `Value source` after `Change`, its rows follow the Order on screen, and its
+  footnote states the two checks with the thresholds in use and the publish choice. The desktop-valuation list gains
+  `AI value` where a listed row has one.
+- **Download manual valuation list** (`portfolio-indexation-manual-valuations-as-at-YYYY-MM.xlsx`, shown once there are AI
+  values): the rows with status `s1`, `s2` or `nocheck`, stage 1 failures first, then by the size of the gap (rows with no
+  gap after), then the file's order (`mvOrder`). Columns `Record ID`, `Property`, `Council`, `Type`, `Check`, `Why` (the flag
+  sentence), `Price paid`, `Purchase date`, `AI value`, `AI ÷ price` (`0.0%`), `Indexed value`, `Gap`, `HubSpot value now`,
+  `Notes`, `Advisor`; optional columns no row fills are left out; the same look as the desktop list (`listWorkbook`, `XC`).
 
 ## What pp-os needs to port it
 
@@ -251,12 +302,14 @@ script itself (no referrer, nothing from the file).
 - `canonLga` + `LGA_ALIAS` kept identical to the hub copies (data-extractor, build scripts). `ptypeFromName` / `ptypeFromLabel`
   kept identical to the IRR Calculator.
 - In-browser file parsing (CSV + XLSX) with no upload, no storage and no logging of rows.
-- The second valuation: `AI_FIELDS`, `readAiFile` / `buildAi` / `attachAi` (the file, its column step, matching by Record ID
-  then address key, the newest dated figure), `compute` (the purchase base of a row whose manual appraisal stands),
-  `publish` + `PUB` (the value to publish and its source), `ranked` (the gap order) and the Two valuations view (`twoStats`,
-  `twoHtml`). In the OS the manual appraisal and the AI value could be stored fields instead of an upload; the rules stay
-  the same.
-- The two workbooks: `XC` and `XL` (headings, widths, formats, which columns are optional, title and footnote of each),
+- The value files and the review: `VAL_KIND`, `valFields`, `readValFile` / `buildVals` / `attachVals` (both files, their column
+  step, matching by Record ID then address key, the newest dated figure, the manual column read by `S.rules.manIs`), `review`
+  + `REV` + `PUB` (the two checks, the status and the value to publish), `S.rules` and `recount`, `ranked` (the gap order)
+  and the Checks view (`chkStats`, `chkHtml`). In the OS the manual valuation and the AI value could be stored fields instead
+  of uploads; the rules stay the same.
+- The council history read (`loadHistory`: path select with aliases, only the states needed, `maybeSingle`) and the
+  `hist` handling in `indexRow` and `usable`.
+- The three workbooks: `XC` and `XL` (headings, widths, formats, which columns are optional, title and footnote of each),
   `listWorkbook` and `dvLines` (row height from measured text). Use the workbook writer of the pp-os Data Extractor port if it has one.
 - The constants: `MIN_SALES = 20`, `BIG_MOVE = 0.20`, `BIG_MOVE_PA = 0.25`, `BIG_FALL = 0.05`, `DATE_SLACK_DAYS = 90`,
   `FIRST_MONTH = '2018-07'`.
@@ -274,25 +327,37 @@ script itself (no referrer, nothing from the file).
   widths and the frozen heading) in runs 1 and 3, and in a fourth run of awkward cells: 12- and 14-digit record IDs, IDs with
   letters or a leading zero, long and all-capitals addresses, a long type, a name that starts with `=`. The all-rows workbook
   is compared with the HubSpot CSV cell by cell on every row (indexed value, base value, result, base date, HubSpot value,
-  change). A fifth run adds a synthetic AI values file: the column step, matching by Record ID and by address, a repeat, a
-  figure for a property not in the export, a row with no value, the average and its rounding, a standing manual appraisal,
-  AI-only and indexed-only rows, a sold row, the three Orders, the results workbook in the order on screen, the explain
+  change). Runs 1, 3, 5 and 7 switch HubSpot's manual appraisal column to "Manual valuations" after the default reading is
+  checked, so they keep testing indexation alone and the AI file on its own. A fifth run adds a synthetic AI values file: the column step, matching by Record ID and by address, a repeat, a
+  figure for a property not in the export, a row with no value, the checks and the publish choice, a current manual valuation,
+  rows that cannot be checked, indexed-only rows, a sold row, the three Orders, the results workbook in the order on screen, the explain
   drawer, privacy, a second export keeping the AI values and Clear dropping them. Its expected figures are worked out in
   the check from the CSV's `Indexed Value` and the AI file, not from the page's publish code. A sixth run reads the AI value
   from a column of the export (dark 1440 and light 400), then adds the file to show the file wins. A seventh run adds a
   synthetic workbook laid out like an appraisal log (no Record ID, `Appraised Price`, real date cells, a property listed
-  twice, unused rows, a second sheet): the column step, the newest figure, a standing manual appraisal that holds the
-  log's own figure (first valuation from the purchase, worked out in the check from the fixture), one whose purchase
-  cannot be indexed, and the Two valuations view (columns, order, tiles and bands counted from the CSV, its Show choice,
-  the explain drawer, privacy, back to the indexation table, Clear; dark 1440 and light 400).
-- `real-run.mjs <export> --ai <file>` adds a real AI values file on top and prints the same kind of totals for it: matched
-  and unmatched counts, the tiles and bands of the Two valuations view, how many standing appraisals were indexed from the
-  purchase, and the spread of the gap. Totals only, in memory.
+  twice, unused rows, a second sheet): the column step, the newest figure, a current manual valuation that holds the
+  log's own figure (indexed value from the purchase, worked out in the check from the fixture), one whose purchase
+  cannot be indexed, and the Checks view (columns, order, tiles and bands counted from the CSV, its Show choice,
+  the explain drawer, privacy, back to the indexation table, Clear; dark 1440 and light 400). An eighth run covers the
+  two checks on made-up rows: stage 1 low and high, exactly 80% and 200%, stage 2 at exactly ±5% and at 5.01%, no price,
+  no indexed value, each status and its value under each publish choice (worked out in the check in whole-number
+  arithmetic), the thresholds changed in the boxes and nonsense refused, the manual column read both ways, the manual
+  valuations file (by Record ID and by address, the newest of two, an older one not used), the Checks view, the three
+  downloads and the manual valuation workbook's rows and order. A ninth run adds a synthetic `cl_lga_history` row (with
+  `k` and `link`) to the stand-in: a 2016 purchase indexed from it (and `k` not applied twice), the path select of only the
+  states needed, a purchase before the history's first month, a month with no history median (no capital fallback), the
+  chip, the meta line and the drawer's history row; a further run has the history unreadable.
+- `real-run.mjs <export> [--ai <file>] [--history <file.json>]` runs a real export (and optionally a real AI file and the
+  real history row, held outside the repo) and prints totals only: rows by check status and by publish source, stage 1
+  low/high counts, rows indexed from the history, and count plus median change by purchase year (a median only where 5 or
+  more rows are indexed).
 - `render-dv.mjs <file.xlsx> <out.png>` draws a workbook from the widths, heights, fonts and formats the file stores and
   reports every cell whose text does not fit its box. No spreadsheet program is installed on the build machine, so this is
   the stand-in for opening the file.
-- `check-numbers.mjs` is the independent calculation, straight from the database. It resolves the council another way (the
-  suburb row's own council each month), shares no code with the page, and compares every synthetic row with the page's CSV.
+- `check-numbers.mjs` is the independent calculation, from `fixture.json` (the Forge rows the stand-in serves; no database,
+  no CLI) and the synthetic history row. It resolves the council its own way, shares no code with the page, and compares
+  every synthetic row with the page's CSV, the history rows (the stored median used as is), and set 8's checks worked out
+  in whole numbers.
 - `real-fixture.mjs` + `real-run.mjs` run the real page on a real export held on the machine, with market data for every
   state, and print totals only (no row, address, record ID or single value); the client registers are not read. The run ends
   with an independent recalculation of every row from the export's own columns.
@@ -338,3 +403,9 @@ script itself (no referrer, nothing from the file).
   gap bands. QA: 5 checks failed on the page as it was, then 153 page checks pass; the independent check still matches
   37/37; on the real list the recalculation without AI values is unchanged on every row, and a real log was run through
   the page in memory (totals only).
+- 2026-12-10 — the Annual Vals meeting of 9 December 2026 replaced the earlier rule (a standing manual appraisal, else the
+  average of the two valuations). HubSpot's manual appraisal column holds AI figures unless switched; the purchase is the only
+  base; two checks (AI value 80% to 200% of the price paid, then within 5% of the indexed value) decide what is published,
+  and a row that fails either needs a manual valuation; new "Add manual valuations" file, Checks view, live thresholds and
+  publish choice, "Download manual valuation list"; purchases before July 2018 are indexed from the council history row.
+  QA: 64 new checks failed on the page as it was, then 231 page checks pass; the independent check matches 62/62.
