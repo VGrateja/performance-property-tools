@@ -58,6 +58,8 @@ chain (gather, check, publish, Runway v Demand built, copied) is the thing to sh
   commentary (`scripts/ingest-westpac-hpei.mjs` + `scripts/westpac-vic-hpei.mjs`, tests beside it), into the same
   `rdp_raw_series` lineage (`wmi`, `st-vic`) the Sentiment card writes. Nothing to port: the OS gets the series by
   `sync-from-hub`, and gathers nothing itself.
+- 2026-12-10: the Sentiment card's VIC entry-field hint now says the same (it still said the public bulletin prints
+  only the national index). OS: the card's guide line, description and field hint carry the same wording (pp-os #1358).
 - 2026-11-23: built. Runway v Demand build records `pipeline_rvd`; the Data Forge shows the chain and "Waiting to be
   sent to OS"; B/S Slides and Market Compare read `cot-2026-11` again instead of `rvdcot-2026-11`. OS side: pp-os
   #1133 (spec 061, `sync-from-hub`; OS gather and publish refuse) merged to OS staging, ab07fe727.
