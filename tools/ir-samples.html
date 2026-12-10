@@ -375,11 +375,11 @@ let RATES = { current: 0.065, normalised: 0.0494 };   /* refreshed from rdp_runw
    PDF rule so the screen and the printout agree until somebody moves a toggle:
    interest-only at the normalised rate, the file's own LVR. The loan is always
    30 years (Saskia, meeting 2026-09-21) — `term` is kept only so the maths reads. */
-const deck = { i: -1, page: 0, lvr: null, rateMode: 'norm', rate: null, loan: 'io', term: 30, fee: null };
+const deck = { i: -1, page: 0, lvr: null, rateMode: 'norm', rate: null, loan: 'io', term: 30, fee: null, acqFee: null };
 const PAGES = 2;
 function defaultAssumptions() {
   /* 108% of the purchase price for every sample (Van 2026-10-27), whatever LVR the file was modelled at */
-  return { lvr: 1.08, rateMode: 'norm', rate: null, loan: 'io', term: 30, mtr: null, fee: null };   /* mtr null = the file's own marginal tax rate; fee null = the file's own engagement fee */
+  return { lvr: 1.08, rateMode: 'norm', rate: null, loan: 'io', term: 30, mtr: null, fee: null, acqFee: null };   /* mtr null = the file's own marginal tax rate; fee / acqFee null = the file's own engagement / acquisition fee */
 }
 /* What the PDF prints, whatever the toggles say (Saskia 2026-09-21). */
 function printAssumptions(file) { return defaultAssumptions(file); }
@@ -862,20 +862,21 @@ function renderSlide() {
       renderSlide();
     });
   }
-  /* the typed engagement fee, with the same manners: whole dollars from $0 to $999,999, read as the amount filter
-     reads ("15000", "$15,000", "15k"). An emptied box goes back to the file's own fee. Anything else puts back what was there. */
-  const fe = $('#irsScale').querySelector('.irs-feein input');
-  if (fe) {
+  /* the typed engagement fee and acquisition fee (2026-12-10), each its own box, with the same manners: whole dollars from $0 to $999,999,
+     read as the amount filter reads ("15000", "$15,000", "15k"). An emptied box goes back to the file's own fee. Anything else puts back what was there. */
+  [['.irs-feein:not(.irs-acqin) input', 'fee'], ['.irs-acqin input', 'acqFee']].forEach(([sel, key]) => {
+    const fe = $('#irsScale').querySelector(sel);
+    if (!fe) return;
     const was = fe.value;
     fe.addEventListener('focus', () => fe.select());
     fe.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') fe.blur(); });
     fe.addEventListener('change', () => {
       const v = fe.value.trim() ? amount(fe.value) : null;
       if (fe.value.trim() && (v == null || v > 999999)) { fe.value = was; return; }
-      deck.fee = v == null ? null : Math.round(v);
+      deck[key] = v == null ? null : Math.round(v);
       renderSlide();
     });
-  }
+  });
   fitSlide();
 }
 /* Same scaling approach as the B/S slides: the 1280×720 slide is transform-
@@ -1112,6 +1113,7 @@ function runModel(file, A) {
   const rate = rateFor(A, cf0);
   const cf = Object.assign({}, cf0, { budget: price, lvr: A.lvr, rate: rate, loanTermYears: 30 });   /* always a 30-year loan */
   if (A.fee != null) cf.engagementFee = A.fee;   /* a typed engagement fee stands in for the file's own (advisors 2026-12-09) */
+  if (A.acqFee != null) cf.acquisitionFee = A.acqFee;   /* and a typed acquisition fee for the file's own (2026-12-10) */
   /* mode 'io' → interest only; anything else → P&I at cf.rate */
   const x = calcCashflow(cf, A.loan === 'io' ? 'io' : 'pi', rate);
   return x ? Object.assign(x, { price, rate, cf }) : null;
@@ -1124,6 +1126,10 @@ function ctlHtml(A, file) {
   const typed = !lvrs.some(v => Math.abs(A.lvr - v) < 0.001);
   const seg = (lb, key, opts) => '<div class="irs-seg"><span class="lb">' + lb + '</span>' +
     opts.map(o => '<button type="button" data-set="' + key + '" data-val="' + o[0] + '"' + (o[2] ? ' class="on"' : '') + '>' + o[1] + '</button>').join('') + '</div>';
+  /* a fee in use, in a box that takes a typed one (advisors 2026-12-09; the acquisition fee 2026-12-10): lit while a typed fee stands in for the file's.
+     No maxlength: a box that cut "$1,000,000" short at nine characters read it as $100,000 instead of refusing it. */
+  const fee = (lb, cls, typedFee, own) => '<div class="irs-seg"><span class="lb">' + lb + '</span><label class="irs-lvrin irs-feein' + cls + (typedFee != null ? ' on' : '') +
+    '"><input type="text" inputmode="decimal" value="' + money(typedFee != null ? typedFee : +own || 0) + '" title="Empty the box for the report&rsquo;s own fee" aria-label="' + lb + ', in dollars"></label></div>';
   const custom = A.rateMode === 'custom';
   const shown = rateFor(A, cf);
   /* The LVR is of the purchase price (Van 2026-10-27) and says so; the report's
@@ -1142,10 +1148,7 @@ function ctlHtml(A, file) {
         '<button type="button" data-step="1" title="0.25% higher">+</button></div>' +
     '</div>' +
     '<div style="display:flex;gap:5px;align-items:center">' +
-      /* the engagement fee in use, in a box that takes a typed one (advisors 2026-12-09): lit while a typed fee stands in for the file's.
-         No maxlength: a box that cut "$1,000,000" short at nine characters read it as $100,000 instead of refusing it. */
-      '<div class="irs-seg"><span class="lb">Engagement fee</span><label class="irs-lvrin irs-feein' + (A.fee != null ? ' on' : '') + '"><input type="text" inputmode="decimal" value="' +
-        money(A.fee != null ? A.fee : +cf.engagementFee || 0) + '" title="Empty the box for the report&rsquo;s own fee" aria-label="Engagement fee, in dollars"></label></div>' +
+      fee('Engagement fee', '', A.fee, cf.engagementFee) + fee('Acquisition fee', ' irs-acqin', A.acqFee, cf.acquisitionFee) +
       seg('Loan', 'loan', [['io', 'Interest only', A.loan === 'io'], ['pi', 'Principal &amp; interest', A.loan === 'pi']]) +
       '<span class="irs-fixed">30-year loan</span>' +
     '</div></div>';
@@ -1201,7 +1204,7 @@ function slideCashflow(s, A) {
   const acqRows = [
     ['Stamp duty', money(n('stampDuty'))],
     ['Engagement fee', money(+x.cf.engagementFee || 0)],   /* the fee in use: the file's own, or the one typed on the rail */
-    ['Acquisition fee', money(n('acquisitionFee'))],
+    ['Acquisition fee', money(+x.cf.acquisitionFee || 0)],   /* the same for the acquisition fee (2026-12-10) */
     ['Mortgage & title transfer fee', money(n('titleTransfer'))],
     ['Conveyancing / legal', money(n('conveyancing'))],
     ['Building & pest inspection', money(n('buildingPest'))],
