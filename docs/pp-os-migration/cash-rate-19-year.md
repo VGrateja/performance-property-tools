@@ -52,3 +52,6 @@ config back to the 18-year rate.
   5.10 rate of borrowing". Config 2.86% / 5.11% → 2.85% / 5.10%. Changed in sync-rolling-cash-to-runway-config.mjs
   (`.lte`), ingest-rba-rates.mjs and the Data Forge cash rate card (`<=`). pp-os still counts completed months only
   (rolling-cash.ts) until its own change lands.
+- 2026-12-11 — December publish: 2.85% / 5.10% → 2.84% / 5.09% (window Jan 2008 – Dec 2026). The change email
+  now also goes to Shaene (owner: "make sure Shaene will receive it too starting next month"), and its text says
+  "current month included" where it still said "over completed months".

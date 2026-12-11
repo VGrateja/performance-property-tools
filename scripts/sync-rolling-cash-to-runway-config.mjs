@@ -61,7 +61,8 @@ console.log(`config forecast: cash ${(fc.cash * 100).toFixed(2)}% → ${(cashNew
    --notify-current sends the CURRENT assumption without requiring a change
    (inaugural/baseline note or a test). Needs RESEND_API_KEY (same secret as
    the scorecard reminders); silently skipped when absent (local runs). */
-const NOTIFY_TO = (process.env.RATE_NOTIFY_TO || 'ppc@performanceproperty.com.au,jonathan@performanceproperty.com.au,vandolf@performanceproperty.com.au').split(',').map(s => s.trim());
+/* Shaene added 2026-12-11 (Van: "make sure Shaene will receive it too starting next month"). */
+const NOTIFY_TO = (process.env.RATE_NOTIFY_TO || 'ppc@performanceproperty.com.au,jonathan@performanceproperty.com.au,vandolf@performanceproperty.com.au,shaene@performanceproperty.com.au').split(',').map(s => s.trim());
 /* Sender: research@ (Van 2026-08-11) — any address works because the DOMAIN is
    what Resend verifies; the mailbox needn't exist, but replies bounce unless it does. */
 const FROM_EMAIL = process.env.RATE_NOTIFY_FROM || 'Performance Property Research <research@performanceproperty.com.au>';
@@ -79,7 +80,7 @@ async function notifyRateChange(oldCash, oldRate, newCash, newRate, isBaseline) 
         <tr><td style="padding:4px 14px 4px 0;color:#63666A">Forecast cash rate</td><td style="padding:4px 0"><b>${isBaseline ? pct(newCash) : pct(oldCash) + ' → ' + pct(newCash)}</b></td></tr>
         <tr><td style="padding:4px 14px 4px 0;color:#63666A">PP variable rate</td><td style="padding:4px 0"><b>${isBaseline ? pct(newRate) : pct(oldRate) + ' → ' + pct(newRate)}</b> (cash + ${pct(fc.margin)} margin + ${pct(fc.apra)} APRA)</td></tr>
       </table>
-      <p>The forecast cash rate is the <b>rolling 19-year (228-month) average of the RBA cash rate over completed months</b>, refreshed automatically at the monthly data publish. This rate drives the Runway Workbook, Runway v Demand and the Demand Score dashboard.</p>
+      <p>The forecast cash rate is the <b>rolling 19-year (228-month) average of the RBA cash rate, current month included</b>, refreshed automatically at the monthly data publish. This rate drives the Runway Workbook, Runway v Demand and the Demand Score dashboard.</p>
       <p style="color:#63666A;font-size:12px">Sent automatically by the Data Forge publish pipeline.</p>
     </div>`;
   try {
