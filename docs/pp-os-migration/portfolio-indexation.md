@@ -163,14 +163,14 @@ indexed value and the AI value). On this page:
 - **Indexed value** (everything above), always from the purchase. A row bought in or after the latest market month keeps its
   purchase price, and that is its indexed value.
 - **AI value**: an AI appraisal made outside the hub. The page runs no appraisal (the hub has no AI); it reads figures made
-  elsewhere, first that applies: a file added with "Add AI values"; the export's `AI Appraisal Value` column; HubSpot's
+  elsewhere, first that applies: a file added on the AI valuations card; the export's `AI Appraisal Value` column; HubSpot's
   manual appraisal column (`Current Appraisal Value (Manual)` + `Appraisal Date (Manual)`), which the meeting established
   holds AI figures. Its date is optional there.
 - **HubSpot's manual appraisal column** (`S.rules.manIs`): a two-button control "HubSpot's manual appraisal column holds" →
   "AI figures" (default) | "Manual valuations", shown whenever any export row has a figure in that column. Read as manual
   valuations, a figure counts only when it is current: a readable date in or after the latest market month (`S.latest`). An
   older or undated one is not used, and the row's notes say so.
-- **Manual valuations file** ("Add manual valuations"): read by the same loader, column step and matching as the AI file
+- **Manual valuations file** (added on the Manual valuations card): read by the same loader, column step and matching as the AI file
   (`readValFile(file, kind)`, `valFields(kind)`, `buildVals`, `attachVals`): Record ID, else address key; the newest dated
   figure when a property is listed twice. A file figure counts when it is undated or current, and wins over the export's
   column. The meta line counts matched, current, dated before the latest month (not used), not in the export, repeats.
@@ -255,7 +255,7 @@ script itself (no referrer, nothing from the file).
   `Base Month`, `Property Type`, `Type Source`, `Council`, `Council Source`, `Series Used`, `Median At Base Month`, `Median At Latest Month`,
   `Index Ratio`, `Change %`, `Previous HubSpot Value`, `Needs Desktop Valuation`, `Flags`, `Advisor`. Dates are ISO. The file
   is UTF-8 with a BOM, and text cells starting with `= + - @` are prefixed with `'`.
-- **Download desktop valuations** (`portfolio-indexation-desktop-valuations-as-at-YYYY-MM.xlsx`, only the rows that need
+- **Needs a desktop valuation → Download list** (`portfolio-indexation-desktop-valuations-as-at-YYYY-MM.xlsx`, only the rows that need
   one, less those whose manual valuation is done). A person reads this list, so it is a formatted workbook, not a CSV: a CSV opened in a spreadsheet showed cut-off
   columns, bare numbers and long record IDs in scientific notation. One sheet, built in the browser with ExcelJS 4.4.0 (the
   Data Extractor's loader, hash-pinned, fetched on the first download):
@@ -273,7 +273,7 @@ script itself (no referrer, nothing from the file).
   Left out against the CSV: `Market Data As At` (in the title line), `Base Month`, `Type Source`, `Council Source`,
   `Series Used` (in the reason), both medians, `Index Ratio` and `Needs Desktop Valuation` (always yes on this list). The
   HubSpot CSV still carries all of them.
-- **Download results (Excel)** (`portfolio-indexation-results-as-at-YYYY-MM.xlsx`, every row): the same workbook look for
+- **Download everything (Excel)** (`portfolio-indexation-results-as-at-YYYY-MM.xlsx`, every row): the same workbook look for
   the whole run, for reading and checking before the import. Its title line carries the on-screen totals (properties,
   indexed, kept at base, sold, not indexed). Columns as the desktop list, with `Result` (the CSV's `Result` text) in place of
   the reason and `Indexed value` (bold) in place of the capital-city one; `Notes` also drops the flag that only repeats
@@ -282,11 +282,40 @@ script itself (no referrer, nothing from the file).
   `Gap`, `Check`, `Value to publish` (bold) and `Value source` after `Change`, its rows follow the Order on screen, and its
   footnote states the two checks with the thresholds in use and the publish choice. The desktop-valuation list gains
   `AI value` where a listed row has one.
-- **Download manual valuation list** (`portfolio-indexation-manual-valuations-as-at-YYYY-MM.xlsx`, shown once there are AI
+- **Needs a manual valuation → Download list** (`portfolio-indexation-manual-valuations-as-at-YYYY-MM.xlsx`, shown once there are AI
   values): the rows with status `s1`, `s2` or `nocheck`, stage 1 failures first, then by the size of the gap (rows with no
   gap after), then the file's order (`mvOrder`). Columns `Record ID`, `Property`, `Council`, `Type`, `Check`, `Why` (the flag
   sentence), `Price paid`, `Purchase date`, `AI value`, `AI ÷ price` (`0.0%`), `Indexed value`, `Gap`, `HubSpot value now`,
   `Notes`, `Advisor`; optional columns no row fills are left out; the same look as the desktop list (`listWorkbook`, `XC`).
+
+## The screen (redesign, 2026-12-13)
+
+Screen only: nothing calculated or exported changed. Top to bottom:
+
+- **Header** of one sentence, then a strip of small pills for the market data month, the council history, the Sold Check
+  register and the IRR register (`#piMeta`, `renderMeta`).
+- **Three step cards** (`#piSteps`, `renderSteps` / `renderValStep`), always on screen, each a drop target, each with a
+  `data-state` of `empty`, `locked`, `export`, `busy` or `loaded`: 1 HubSpot export (needed; the drop zone, then the file
+  name, "N properties · N indexed · N could not be indexed", Replace file / Columns / Clear); 2 AI valuations and 3 Manual
+  valuations (optional; locked until the export is in; then "Add file", or the file name, "N of M properties in the file
+  matched the export", what did not apply, which columns were read, and Change columns / Replace / Remove). With no AI file
+  the AI card says how many figures were read from the export's own columns, and holds the switch for HubSpot's manual
+  appraisal column ("These figures are: AI figures | Manual valuations").
+- **A value file is used at once** when exactly one of its columns is named like the value (`VAL_KIND[kind].alt`) and a
+  Record ID or address column is found; otherwise the column step opens ("Which column holds the AI value?", with Cancel).
+  After a file is used (`applyVals`) the table switches to the Checks tab when any row has an AI value, and a banner
+  (`#piDone`, `showDone`) says in words how many of the file's properties matched and what became of them, or, when none
+  matched, explains matching and offers Change columns. Remove (`removeVals`) drops the file and recounts.
+- **What to do next** (`#piNext`, `renderNext`): Ready for HubSpot (`pub != null`; Download CSV for HubSpot), Needs a manual
+  valuation (`rev` in `NEEDS_MAN`, only once AI values are in use; Download list), Needs a desktop valuation (`needsDv`;
+  Download list), Flagged for a look (`REVIEW`; Show). Not a partition. Clicking a card shows exactly its rows (new filters:
+  Indexation "Ready to publish", Checks "Needs a manual valuation").
+- **Rules** folded into one panel (`#piRules`) whose summary is a sentence built from the boxes; then the Indexation / Checks
+  tabs, a quieter Breakdown (the tiles and totals lines), one toolbar (Show, Order, Search, Download everything (Excel)),
+  the table, and "How the values are worked out" as a folded definition list (`#piNote`).
+
+pp-os: port the layout as is; the ids the checks use are listed in `scratch/portfolio-indexation/page-check.mjs` (search
+"redesign"). Pictures: `scratch/portfolio-indexation/redesign/` (gitignored).
 
 ## What pp-os needs to port it
 
@@ -409,3 +438,7 @@ script itself (no referrer, nothing from the file).
   and a row that fails either needs a manual valuation; new "Add manual valuations" file, Checks view, live thresholds and
   publish choice, "Download manual valuation list"; purchases before July 2018 are indexed from the council history row.
   QA: 64 new checks failed on the page as it was, then 231 page checks pass; the independent check matches 62/62.
+- 2026-12-13 — the screen redesigned (staff found the second file confusing): three step cards, a value file used at once
+  when its columns are clear, a result banner, the switch to the Checks tab, "What to do next" cards, rules folded into one
+  sentence. See "The screen". No calculation or export changed. QA: 28 new checks failed on the page as it was, then 258
+  page checks pass; the independent check still matches 62/62.
