@@ -320,7 +320,7 @@ body.irs-present .irs-stage{align-items:center;height:100vh;background:#0b0e14}
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.3" integrity="sha384-l8ah+VgaWtk1mvOe9VC+OirC6qHFF4yH7l7mKRidV9MSti3E9F463bMp6ZVN4kuC" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script src="../shared/supabase-client.js?v=afefc0c4"></script>
-<script src="../shared/tool-registry.js?v=acb27d93"></script>
+<script src="../shared/tool-registry.js?v=fe0c2065"></script>
 <script src="../shared/desktop-pins.js?v=e2416017"></script>
 <script src="../shared/auth.js?v=9415a2d5"></script>
 <script src="../shared/auth-gate.js?v=d932af86"></script>
@@ -359,6 +359,9 @@ function toast(msg) {
 /* ── state ─────────────────────────────────────────────────────────────── */
 const PICKS_REGION = 'ir-samples-picks';
 const MAX_PER_MARKET = 2;
+/* Commercial and Unit Blocks carry three set examples each (2026-12-11); every other market keeps two. */
+const MAX_PER_GROUP = { 'Commercial': 3, 'Unit Blocks': 3 };
+const maxFor = group => MAX_PER_GROUP[group] || MAX_PER_MARKET;
 let SAMPLES = [];               /* the list on screen: CURATED, or ALL after "View All Samples" */
 let CURATED = [];               /* [{ pick, file, lib, photoUrl }] in display order */
 let ALL = null;                 /* every published IR as { pick:null, file, lib:null, photoUrl }, loaded on first view */
@@ -375,11 +378,11 @@ let RATES = { current: 0.065, normalised: 0.0494 };   /* refreshed from rdp_runw
    PDF rule so the screen and the printout agree until somebody moves a toggle:
    interest-only at the normalised rate, the file's own LVR. The loan is always
    30 years (Saskia, meeting 2026-09-21) — `term` is kept only so the maths reads. */
-const deck = { i: -1, page: 0, lvr: null, rateMode: 'norm', rate: null, loan: 'io', term: 30, fee: null };
+const deck = { i: -1, page: 0, lvr: null, rateMode: 'norm', rate: null, loan: 'io', term: 30, fee: null, acqFee: null };
 const PAGES = 2;
 function defaultAssumptions() {
   /* 108% of the purchase price for every sample (Van 2026-10-27), whatever LVR the file was modelled at */
-  return { lvr: 1.08, rateMode: 'norm', rate: null, loan: 'io', term: 30, mtr: null, fee: null };   /* mtr null = the file's own marginal tax rate; fee null = the file's own engagement fee */
+  return { lvr: 1.08, rateMode: 'norm', rate: null, loan: 'io', term: 30, mtr: null, fee: null, acqFee: null };   /* mtr null = the file's own marginal tax rate; fee / acqFee null = the file's own engagement / acquisition fee */
 }
 /* What the PDF prints, whatever the toggles say (Saskia 2026-09-21). */
 function printAssumptions(file) { return defaultAssumptions(file); }
@@ -402,15 +405,27 @@ function coverPath(file) {
 }
 
 /* Market grouping — same rule as presentation.html's _irGroupOf so a
-   commercial file lands under "Commercial" in both tools. */
+   commercial file lands under "Commercial", and a unit block under "Unit Blocks"
+   (its own group since 2026-12-11), in both tools. */
 function groupOf(file) {
   const s = (file || {}).setup || {};
-  if (s.commercial === true || /block|industrial|medical|office|retail|commercial/i.test(s.propertyType || '')) return 'Commercial';
+  if (/block/i.test(s.propertyType || '')) return 'Unit Blocks';
+  if (s.commercial === true || /industrial|medical|office|retail|commercial/i.test(s.propertyType || '')) return 'Commercial';
   return (file || {}).market_label || 'Other';
 }
+const GROUP_TAIL = ['Other', 'Commercial', 'Unit Blocks'];   /* after the markets, in this order */
 function groupSort(a, b) {
-  return (a === 'Commercial') - (b === 'Commercial') || (a === 'Other') - (b === 'Other') || a.localeCompare(b);
+  return GROUP_TAIL.indexOf(a) - GROUP_TAIL.indexOf(b) || a.localeCompare(b);
 }
+/* Groups left off the samples for now (2026-12-10): the cashflow page is the residential
+   model, and the commercial advisors asked for the commercial and unit block examples to come
+   down until new ones replace them. The files stay published and in the Curate list; take a
+   group out of this list to show it again. The Presentation tool's property picker keeps the
+   same list (presentation.html _IR_HIDDEN_GROUPS) — change them together. The IR Library and
+   Documents' Example Investment Reports are not filtered here: there an example comes out of
+   circulation through the library's own Retired status. */
+const HIDDEN_GROUPS = ['Commercial', 'Unit Blocks'];
+const hiddenSample = file => HIDDEN_GROUPS.includes(groupOf(file));
 
 /* ── Distance from CBD + the cashflow disclaimer (Saskia, 2026-09-29) ─────
    The IR grading page already grades "Distance From CBD" against the rubric
@@ -636,7 +651,7 @@ async function loadSamples() {
   const byLib = {}; ((lr && lr.data) || []).forEach(r => { byLib[r.id] = r; });
 
   const rows = picks.map(p => ({ pick: p, file: byFile[p.fileId] || null, lib: byLib[p.libId] || null, photoUrl: null }))
-    .filter(r => r.file);
+    .filter(r => r.file && !hiddenSample(r.file));
   rows.sort((a, b) => groupSort(groupOf(a.file), groupOf(b.file)) ||
     String(a.file.address || '').localeCompare(String(b.file.address || '')));
   CURATED = rows;
@@ -652,7 +667,7 @@ async function loadAll() {
     .select('id, address, suburb, state, postcode, market_label, status, setup, inspection, grading, pricing, cashflow, compliance, suburb_stats')
     .not('compliance->published', 'is', null);
   if (error) throw error;
-  const rows = (data || []).map(f => ({ pick: null, file: f, lib: null, photoUrl: null }));
+  const rows = (data || []).filter(f => !hiddenSample(f)).map(f => ({ pick: null, file: f, lib: null, photoUrl: null }));
   rows.sort((a, b) => groupSort(groupOf(a.file), groupOf(b.file)) ||
     String(a.file.address || '').localeCompare(String(b.file.address || '')));
   const urls = await signPhotoUrls(rows.map(s => coverPath(s.file)));
@@ -862,20 +877,21 @@ function renderSlide() {
       renderSlide();
     });
   }
-  /* the typed engagement fee, with the same manners: whole dollars from $0 to $999,999, read as the amount filter
-     reads ("15000", "$15,000", "15k"). An emptied box goes back to the file's own fee. Anything else puts back what was there. */
-  const fe = $('#irsScale').querySelector('.irs-feein input');
-  if (fe) {
+  /* the typed engagement fee and acquisition fee (2026-12-10), each its own box, with the same manners: whole dollars from $0 to $999,999,
+     read as the amount filter reads ("15000", "$15,000", "15k"). An emptied box goes back to the file's own fee. Anything else puts back what was there. */
+  [['.irs-feein:not(.irs-acqin) input', 'fee'], ['.irs-acqin input', 'acqFee']].forEach(([sel, key]) => {
+    const fe = $('#irsScale').querySelector(sel);
+    if (!fe) return;
     const was = fe.value;
     fe.addEventListener('focus', () => fe.select());
     fe.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') fe.blur(); });
     fe.addEventListener('change', () => {
       const v = fe.value.trim() ? amount(fe.value) : null;
       if (fe.value.trim() && (v == null || v > 999999)) { fe.value = was; return; }
-      deck.fee = v == null ? null : Math.round(v);
+      deck[key] = v == null ? null : Math.round(v);
       renderSlide();
     });
-  }
+  });
   fitSlide();
 }
 /* Same scaling approach as the B/S slides: the 1280×720 slide is transform-
@@ -1112,6 +1128,7 @@ function runModel(file, A) {
   const rate = rateFor(A, cf0);
   const cf = Object.assign({}, cf0, { budget: price, lvr: A.lvr, rate: rate, loanTermYears: 30 });   /* always a 30-year loan */
   if (A.fee != null) cf.engagementFee = A.fee;   /* a typed engagement fee stands in for the file's own (advisors 2026-12-09) */
+  if (A.acqFee != null) cf.acquisitionFee = A.acqFee;   /* and a typed acquisition fee for the file's own (2026-12-10) */
   /* mode 'io' → interest only; anything else → P&I at cf.rate */
   const x = calcCashflow(cf, A.loan === 'io' ? 'io' : 'pi', rate);
   return x ? Object.assign(x, { price, rate, cf }) : null;
@@ -1124,6 +1141,10 @@ function ctlHtml(A, file) {
   const typed = !lvrs.some(v => Math.abs(A.lvr - v) < 0.001);
   const seg = (lb, key, opts) => '<div class="irs-seg"><span class="lb">' + lb + '</span>' +
     opts.map(o => '<button type="button" data-set="' + key + '" data-val="' + o[0] + '"' + (o[2] ? ' class="on"' : '') + '>' + o[1] + '</button>').join('') + '</div>';
+  /* a fee in use, in a box that takes a typed one (advisors 2026-12-09; the acquisition fee 2026-12-10): lit while a typed fee stands in for the file's.
+     No maxlength: a box that cut "$1,000,000" short at nine characters read it as $100,000 instead of refusing it. */
+  const fee = (lb, cls, typedFee, own) => '<div class="irs-seg"><span class="lb">' + lb + '</span><label class="irs-lvrin irs-feein' + cls + (typedFee != null ? ' on' : '') +
+    '"><input type="text" inputmode="decimal" value="' + money(typedFee != null ? typedFee : +own || 0) + '" title="Empty the box for the report&rsquo;s own fee" aria-label="' + lb + ', in dollars"></label></div>';
   const custom = A.rateMode === 'custom';
   const shown = rateFor(A, cf);
   /* The LVR is of the purchase price (Van 2026-10-27) and says so; the report's
@@ -1142,10 +1163,7 @@ function ctlHtml(A, file) {
         '<button type="button" data-step="1" title="0.25% higher">+</button></div>' +
     '</div>' +
     '<div style="display:flex;gap:5px;align-items:center">' +
-      /* the engagement fee in use, in a box that takes a typed one (advisors 2026-12-09): lit while a typed fee stands in for the file's.
-         No maxlength: a box that cut "$1,000,000" short at nine characters read it as $100,000 instead of refusing it. */
-      '<div class="irs-seg"><span class="lb">Engagement fee</span><label class="irs-lvrin irs-feein' + (A.fee != null ? ' on' : '') + '"><input type="text" inputmode="decimal" value="' +
-        money(A.fee != null ? A.fee : +cf.engagementFee || 0) + '" title="Empty the box for the report&rsquo;s own fee" aria-label="Engagement fee, in dollars"></label></div>' +
+      fee('Engagement fee', '', A.fee, cf.engagementFee) + fee('Acquisition fee', ' irs-acqin', A.acqFee, cf.acquisitionFee) +
       seg('Loan', 'loan', [['io', 'Interest only', A.loan === 'io'], ['pi', 'Principal &amp; interest', A.loan === 'pi']]) +
       '<span class="irs-fixed">30-year loan</span>' +
     '</div></div>';
@@ -1201,7 +1219,7 @@ function slideCashflow(s, A) {
   const acqRows = [
     ['Stamp duty', money(n('stampDuty'))],
     ['Engagement fee', money(+x.cf.engagementFee || 0)],   /* the fee in use: the file's own, or the one typed on the rail */
-    ['Acquisition fee', money(n('acquisitionFee'))],
+    ['Acquisition fee', money(+x.cf.acquisitionFee || 0)],   /* the same for the acquisition fee (2026-12-10) */
     ['Mortgage & title transfer fee', money(n('titleTransfer'))],
     ['Conveyancing / legal', money(n('conveyancing'))],
     ['Building & pest inspection', money(n('buildingPest'))],
@@ -1384,10 +1402,11 @@ async function openCurate() {
       return;
     }
   }
-  SEL = new Set(CURATED.map(s => s.file.id));
+  /* from the saved picks, not from what the landing shows: a pick in a hidden group stays ticked, so a save keeps it */
+  SEL = new Set(((PICKS_PAYLOAD && PICKS_PAYLOAD.picks) || []).map(p => p && p.fileId).filter(Boolean));
   dlg.innerHTML = '<h2>Curate the samples</h2>' +
     '<p class="note">Tick the published Investment Reports that should appear as client mini-decks. ' +
-    'Maximum <b>' + MAX_PER_MARKET + ' per market</b> — untick one to swap it out.</p>' +
+    'Maximum <b>' + MAX_PER_MARKET + ' per market</b>, <b>' + maxFor('Commercial') + '</b> each for Commercial and Unit Blocks — untick one to swap it out.</p>' +
     '<div class="irs-list" id="irsList"></div>' +
     '<p class="irs-err" id="irsCErr"></p>' +
     '<div class="irs-btns">' +
@@ -1411,9 +1430,9 @@ function renderCurateList() {
   const groups = {};
   ALL_PUB.forEach(r => { const g = groupOf(r); (groups[g] = groups[g] || []).push(r); });
   box.innerHTML = Object.keys(groups).sort(groupSort).map(g => {
-    const n = countIn(g), full = n >= MAX_PER_MARKET;
-    return '<div class="irs-cg">' + esc(g) + '<span class="n">' + n + ' / ' + MAX_PER_MARKET +
-      (full ? ' — full, untick one to swap' : '') + '</span></div>' +
+    const n = countIn(g), max = maxFor(g), full = n >= max;
+    return '<div class="irs-cg">' + esc(g) + '<span class="n">' + n + ' / ' + max +
+      (full ? ' — full, untick one to swap' : '') + (HIDDEN_GROUPS.includes(g) ? ' · hidden from the samples for now' : '') + '</span></div>' +
       groups[g].map(r => {
         const on = SEL.has(r.id), lock = full && !on;
         return '<label class="irs-crow' + (lock ? ' off' : '') + '">' +

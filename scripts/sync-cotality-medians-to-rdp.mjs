@@ -17,7 +17,7 @@
 //     adom_h / adom_u    (source corelogic — median days on market)
 //     som_h / som_u      (source sqm       — listings last month; the report's
 //                         stock-on-market series carries the legacy sqm tag)
-//   from 'rentvacancy' capitals / regions  {name, vacHouse, rentHouse, rentUnit}:
+//   from 'rentvacancy' capitals / regions  {name, vacHouse, vacUnit, rentHouse, rentUnit}:
 //     vacancy_rate       (source tag 'sqm' = LEGACY sheet-header label ONLY —
 //                         the data is Van's monthly COTALITY upload, not SQM;
 //                         store holds PERCENT (2.23), rdp holds
@@ -25,6 +25,13 @@
 //                         2026-07-01 all-Cotality decision)
 //     rent_h / rent_u    (source sqm — the calc PREFERS sqm over the duplicate
 //                         corelogic rent rows, so sqm is the row that must move)
+//     vacancy_rate_h / vacancy_rate_u  (source corelogic — the per-type series
+//                         the Buying/Selling overview slides print, from
+//                         vacHouse / vacUnit, ÷100. Written ONLY for markets
+//                         that already carry the series (18 of 36). Added
+//                         2026-12-11: until then only the old Data Dump wrote
+//                         it, so those slides showed a stale rate beside the
+//                         current one on the same deck.)
 //
 // Source tags MUST match the existing rows' tags (source is in the upsert key)
 // or we'd fork a second lineage the calc may not read.
@@ -70,12 +77,12 @@ function tradeMap(rows) {
   }
   return m;
 }
-// rentvacancy capitals[] / regions[] → per-slug { vac, rentH, rentU }
+// rentvacancy capitals[] / regions[] → per-slug { vac, vacU, rentH, rentU }
 function rentMap(list) {
   const m = {};
   for (const r of (list || [])) {
     const key = ALIAS[slug(r.name)] || slug(r.name);
-    m[key] = { vac: r.vacHouse != null ? Number(r.vacHouse) : null, rentH: r.rentHouse != null ? Number(r.rentHouse) : null, rentU: r.rentUnit != null ? Number(r.rentUnit) : null };
+    m[key] = { vac: r.vacHouse != null ? Number(r.vacHouse) : null, vacU: r.vacUnit != null ? Number(r.vacUnit) : null, rentH: r.rentHouse != null ? Number(r.rentHouse) : null, rentU: r.rentUnit != null ? Number(r.rentUnit) : null };
   }
   return m;
 }
@@ -97,9 +104,14 @@ async function main() {
   if (re) throw re;
 
   // current stored values for THIS year, for the parity diff (all synced metrics)
-  const METRICS = ['mp_h', 'mp_u', 'sales_h', 'sales_u', 'adom_h', 'adom_u', 'som_h', 'som_u', 'vacancy_rate', 'rent_h', 'rent_u'];
+  const METRICS = ['mp_h', 'mp_u', 'sales_h', 'sales_u', 'adom_h', 'adom_u', 'som_h', 'som_u', 'vacancy_rate', 'rent_h', 'rent_u', 'vacancy_rate_h', 'vacancy_rate_u'];
   const { data: curRows } = await sb.from('rdp_raw_series').select('region_slug,metric,source,value').eq('freq', 'A').eq('period', PERIOD).in('metric', METRICS);
   const cur = {}; for (const r of (curRows || [])) { (cur[r.region_slug] || (cur[r.region_slug] = {}))[r.metric + '|' + r.source] = +r.value; }
+
+  // markets that already carry the per-type vacancy series (last year or this year) — only those are refreshed
+  const { data: typedRows, error: te } = await sb.from('rdp_raw_series').select('region_slug,metric').eq('source', 'corelogic').eq('freq', 'A').gte('period', `${YEAR - 1}-01-01`).in('metric', ['vacancy_rate_h', 'vacancy_rate_u']);
+  if (te) throw te;
+  const typed = new Set((typedRows || []).map(r => r.region_slug + '|' + r.metric));
 
   const upserts = []; const skipped = []; const guards = [];
   const changes = [];   // { slug, metric, old, val }
@@ -123,6 +135,8 @@ async function main() {
     }
     if (rvR) {
       if (rvR.vac != null) push(rg.slug, 'vacancy_rate', 'sqm', inRange(rvR.vac, 0.05, 20) ? rvR.vac / 100 : rvR.vac, 0.0005, 0.2);   // store PERCENT → rdp FRACTION
+      if (rvR.vac != null && typed.has(rg.slug + '|vacancy_rate_h')) push(rg.slug, 'vacancy_rate_h', 'corelogic', inRange(rvR.vac, 0.05, 20) ? rvR.vac / 100 : rvR.vac, 0.0005, 0.2);
+      if (rvR.vacU != null && typed.has(rg.slug + '|vacancy_rate_u')) push(rg.slug, 'vacancy_rate_u', 'corelogic', inRange(rvR.vacU, 0.05, 20) ? rvR.vacU / 100 : rvR.vacU, 0.0005, 0.2);
       push(rg.slug, 'rent_h', 'sqm', rvR.rentH, 50, 5000);
       push(rg.slug, 'rent_u', 'sqm', rvR.rentU, 50, 5000);
     }

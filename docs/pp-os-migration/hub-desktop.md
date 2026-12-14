@@ -15,3 +15,4 @@ section and name).
 ## Changelog
 
 - 2026-10-14: Vault tools sorted alphabetically.
+- 2026-12-10: Dock sized for 13 tiles. The Performance tile (hub PR #44) was the 13th and pushed the row off the right edge, because `--dock-tile` in `index.html` divides the screen width by the number of tiles. A new dock tile needs that divisor raised.
