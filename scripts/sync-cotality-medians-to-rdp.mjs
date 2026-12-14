@@ -32,6 +32,13 @@
 //                         2026-12-11: until then only the old Data Dump wrote
 //                         it, so those slides showed a stale rate beside the
 //                         current one on the same deck.)
+//     rent_h / rent_u    (source corelogic — the rent the Buying/Selling
+//                         Yield v Variable Rate chart reads first, from the same
+//                         rentHouse / rentUnit. Written ONLY for markets that
+//                         already carry the series (18 of 36). Added 2026-12-14:
+//                         only the old Data Dump wrote it, so the chart's
+//                         current-year yield used an older rent than the At a
+//                         Glance yield on the same deck.)
 //
 // Source tags MUST match the existing rows' tags (source is in the upsert key)
 // or we'd fork a second lineage the calc may not read.
@@ -108,8 +115,8 @@ async function main() {
   const { data: curRows } = await sb.from('rdp_raw_series').select('region_slug,metric,source,value').eq('freq', 'A').eq('period', PERIOD).in('metric', METRICS);
   const cur = {}; for (const r of (curRows || [])) { (cur[r.region_slug] || (cur[r.region_slug] = {}))[r.metric + '|' + r.source] = +r.value; }
 
-  // markets that already carry the per-type vacancy series (last year or this year) — only those are refreshed
-  const { data: typedRows, error: te } = await sb.from('rdp_raw_series').select('region_slug,metric').eq('source', 'corelogic').eq('freq', 'A').gte('period', `${YEAR - 1}-01-01`).in('metric', ['vacancy_rate_h', 'vacancy_rate_u']);
+  // markets that already carry the per-type vacancy series, or the corelogic rent series (last year or this year) — only those are refreshed
+  const { data: typedRows, error: te } = await sb.from('rdp_raw_series').select('region_slug,metric').eq('source', 'corelogic').eq('freq', 'A').gte('period', `${YEAR - 1}-01-01`).in('metric', ['vacancy_rate_h', 'vacancy_rate_u', 'rent_h', 'rent_u']);
   if (te) throw te;
   const typed = new Set((typedRows || []).map(r => r.region_slug + '|' + r.metric));
 
@@ -139,6 +146,8 @@ async function main() {
       if (rvR.vacU != null && typed.has(rg.slug + '|vacancy_rate_u')) push(rg.slug, 'vacancy_rate_u', 'corelogic', inRange(rvR.vacU, 0.05, 20) ? rvR.vacU / 100 : rvR.vacU, 0.0005, 0.2);
       push(rg.slug, 'rent_h', 'sqm', rvR.rentH, 50, 5000);
       push(rg.slug, 'rent_u', 'sqm', rvR.rentU, 50, 5000);
+      if (typed.has(rg.slug + '|rent_h')) push(rg.slug, 'rent_h', 'corelogic', rvR.rentH, 50, 5000);
+      if (typed.has(rg.slug + '|rent_u')) push(rg.slug, 'rent_u', 'corelogic', rvR.rentU, 50, 5000);
     }
   }
 
