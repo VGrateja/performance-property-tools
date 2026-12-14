@@ -1,5 +1,5 @@
 -- =============================================================================
--- 138_valuation_engine.sql — Valuation Engine: a job queue so the hub can
+-- 139_valuation_engine.sql — Valuation Engine: a job queue so the hub can
 -- monitor and trigger the property appraisal pipeline that runs on Ian's
 -- machine (RP Data/PriceFinder comp scraping, price calc, HubSpot sync).
 --

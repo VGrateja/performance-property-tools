@@ -102,23 +102,27 @@ h1 .p2{color:var(--teal)}
       <div class="ve-field">
         <label for="veType">Job type</label>
         <select id="veType">
-          <option value="single_record">Single record (HubSpot ID)</option>
-          <option value="batch_phase">Batch phase</option>
-          <option value="hubspot_resync">HubSpot resync</option>
+          <option value="batch_phase" selected>Batch phase</option>
+          <option value="single_record" disabled>Single record (HubSpot ID) &mdash; not yet</option>
+          <option value="hubspot_resync" disabled>HubSpot resync &mdash; not yet</option>
         </select>
       </div>
-      <div class="ve-field" id="veRecordField">
+      <div class="ve-field" id="veRecordField" style="display:none">
         <label for="veRecord">HubSpot record ID</label>
         <input type="text" id="veRecord" placeholder="e.g. 522447565283" autocomplete="off">
       </div>
-      <div class="ve-field" id="vePhaseField" style="display:none">
+      <div class="ve-field" id="vePhaseField">
         <label for="vePhase">Phase</label>
         <select id="vePhase">
-          <option value="1">Phase 1 &mdash; Profile scrape</option>
-          <option value="2">Phase 2 &mdash; Rebuild groups</option>
-          <option value="3">Phase 3 &mdash; Representative comp scrape</option>
-          <option value="4">Phase 4 &mdash; Calculate + sync</option>
+          <option value="1" disabled>Phase 1 &mdash; Profile scrape (not yet)</option>
+          <option value="2" disabled>Phase 2 &mdash; Rebuild groups (not yet)</option>
+          <option value="3" selected>Phase 3 &mdash; Scrape sales comps for each group</option>
+          <option value="4">Phase 4 &mdash; Value every group + write to HubSpot</option>
         </select>
+      </div>
+      <div class="ve-field" id="veGroupsField" style="display:none">
+        <label for="veGroups">Biggest groups only (blank = all)</label>
+        <input type="number" id="veGroups" min="1" step="1" placeholder="all" autocomplete="off">
       </div>
       <button class="ve-btn" id="veSubmit">Queue job</button>
     </div>
@@ -131,13 +135,13 @@ h1 .p2{color:var(--teal)}
   </div>
 
   <div class="footer">
-    Performance Property &middot; Valuation Engine &middot; jobs run on a dedicated machine &mdash; a job stuck in
-    Claimed/Running with no new log lines for a while usually means the RP Data/PriceFinder login needs a manual refresh there.
+    Performance Property &middot; Valuation Engine &middot; jobs run on the runner laptop (scripts/job_runner.py in the pipeline repo) &mdash; a job stuck in
+    Claimed/Running with no new log lines for a while usually means the laptop is off or asleep, or RP Data's login needs checking there.
   </div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.3" integrity="sha384-l8ah+VgaWtk1mvOe9VC+OirC6qHFF4yH7l7mKRidV9MSti3E9F463bMp6ZVN4kuC" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script src="../shared/supabase-client.js?v=afefc0c4"></script>
-<script src="../shared/tool-registry.js?v=acb27d93"></script>
+<script src="../shared/tool-registry.js?v=69818a6e"></script>
 <script src="../shared/auth.js?v=9415a2d5"></script>
 <script src="../shared/auth-gate.js?v=d932af86"></script>
 <script src="../shared/pp-telemetry.js?v=a1e39d4f"></script>
@@ -181,7 +185,7 @@ function jobRow(job) {
   if (job.job_type === 'single_record' && job.params && job.params.record_id) {
     detail = `HubSpot record <a href="https://app.hubspot.com/contacts/search?query=${encodeURIComponent(job.params.record_id)}" target="_blank" rel="noopener">${esc(job.params.record_id)}</a>`;
   } else if (job.job_type === 'batch_phase' && job.params && job.params.phase != null) {
-    detail = 'Phase ' + esc(job.params.phase);
+    detail = 'Phase ' + esc(job.params.phase) + (job.params.groups ? ' &middot; ' + esc(job.params.groups) + ' biggest groups' : '');
   }
 
   const events = S.open.has(job.id) ? (S.events.get(job.id) || []) : [];
@@ -242,6 +246,7 @@ function updateFormVisibility() {
   const type = $('#veType').value;
   $('#veRecordField').style.display = type === 'single_record' ? '' : 'none';
   $('#vePhaseField').style.display = type === 'batch_phase' ? '' : 'none';
+  $('#veGroupsField').style.display = type === 'batch_phase' && $('#vePhase').value === '4' ? '' : 'none';
 }
 
 async function submitJob() {
@@ -253,6 +258,8 @@ async function submitJob() {
     params.record_id = rid;
   } else if (type === 'batch_phase') {
     params.phase = Number($('#vePhase').value);
+    const groups = parseInt($('#veGroups').value, 10);
+    if (params.phase === 4 && groups > 0) params.groups = groups;
   }
   $('#veSubmit').disabled = true;
   $('#veFormNote').textContent = '';
@@ -282,6 +289,7 @@ async function boot() {
   if (S.canWrite) {
     $('#veFormCard').style.display = '';
     $('#veType').addEventListener('change', updateFormVisibility);
+    $('#vePhase').addEventListener('change', updateFormVisibility);
     $('#veSubmit').addEventListener('click', submitJob);
     updateFormVisibility();
   }

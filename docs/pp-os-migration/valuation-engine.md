@@ -1,8 +1,9 @@
-# Valuation Engine — architecture proposal (DRAFT, not built, pending Van sign-off)
+# Valuation Engine — hub tool + laptop runner (PR #45, pending Van review)
 
-Status: **proposal only**. Nothing in this doc is built. No migration has been applied, no
-tool page exists yet. This is the design to raise with Van before any code is written, per
-CLAUDE.md's "challenge before building" + public-repo client-data rules.
+Status (2026-12-14): **built, not live.** The tool page (`tools/valuation-engine.html`) and
+migration `139_valuation_engine.sql` are in PR #45; the migration is **not applied** (Van
+applies it). The laptop runner (`scripts/job_runner.py`) is in the separate, private
+`valuation-automation` repo. Section 4.5 shows which jobs actually run today.
 
 ## 1. What this is
 
@@ -134,11 +135,13 @@ counts where possible, and let the hub tool resolve a record ID to an address vi
 - Auth: service-role Supabase key, kept in that machine's local `.env` only — never committed,
   never in the hub's browser code (same rule as every other script in this repo).
 
-### 4.4 The one irreducible manual step
+### 4.4 The remaining manual step
 
-RP Data/PriceFinder sessions expire periodically and need a real person to type credentials
-into that machine's browser — confirmed repeatedly in the `valuation-automation` work.
-Credential auto-fill will not be built (hard no, not a design choice). This step:
+RP Data sessions expire periodically. In unattended runs the pipeline now clicks RP Data's
+login button and lets Chrome fill the credentials **it has already saved in that profile**;
+the scripts never read, type or store a credential. A person is still needed when that
+doesn't work: Chrome's saved login is missing or out of date, or RP Data asks for something
+extra (a new password, a check). This step:
 
 - Doesn't have to be Ian — anyone with RP Data/PriceFinder access and remote-desktop (or
   physical) access to the runner machine can clear it.
@@ -147,6 +150,33 @@ Credential auto-fill will not be built (hard no, not a design choice). This step
 - The hub tool should surface this clearly: a job stuck in `claimed`/`running` past some
   threshold with no event updates should show "needs manual login check" rather than silently
   hang.
+
+### 4.5 What the runner runs today (2026-12-14)
+
+| Job queued in the hub | What the runner does | Status |
+|---|---|---|
+| Batch phase 3 | `phase3_scrape.py` in chunks of 5 until nothing is left to claim; RP Data **sales comps only** (no land or rental comps) | Supported |
+| Batch phase 4 (optional "biggest N groups") | `valuation_lite.py --phase3-groups`: values every member of each scraped group from its representative's comps, no browser, then writes Current Appraisal Value (Manual), Appraisal Date (Manual) and, where Current Appraisal Value is set, Variance to HubSpot | Supported |
+| Batch phase 1, phase 2, single record, HubSpot resync | Marked failed with "not supported by the runner yet". The form shows them disabled | Not yet |
+
+Phases 1 (profile scrape) and 2 (group rebuild) were one-off runs with no reusable script yet.
+
+Cancelling: phase 3 stops between chunks (a few records at most); phase 4 stops at once and
+writes nothing to HubSpot, because it writes only at the end.
+
+Events posted to `valuation_job_events` carry **counts only** (groups done, records valued,
+skipped). Never an address, a name or a dollar figure, because every signed-in user can
+read them.
+
+**Two Supabase projects.** The jobs tables live in the hub's Supabase project, while the
+pipeline's own data lives in its separate project. The runner therefore needs two
+hub-project settings in the laptop's `.env`: `HUB_SUPABASE_URL` and
+`HUB_SUPABASE_SERVICE_ROLE_KEY`. Neither is ever committed. Van supplies the key after
+applying migration 139; until then the runner exits at start-up with a message saying what
+is missing.
+
+Starting it: `python -u scripts/job_runner.py` (polls every 30 s), or `--once` to handle a
+single job. It can be set up as a Windows Scheduled Task once it is live.
 
 ## 5. Decided (Ian, 2026-12-09)
 
@@ -174,3 +204,8 @@ Credential auto-fill will not be built (hard no, not a design choice). This step
 - 2026-12-09 — Initial proposal drafted (Ian + Claude).
 - 2026-12-09 — Runner machine, owner, and address-storage decisions made by Ian. Proceeding to
   build on branch `ian/valuation-engine`.
+- 2026-12-14 — Merged main; migration renumbered 138 → 139 (main now has its own 138). The
+  phase 3/4 job wording was updated, an optional "biggest N groups" limit was added for phase 4,
+  and unsupported job types are now disabled in the form. The runner (`scripts/job_runner.py`,
+  pipeline repo) supports phases 3 and 4. The login section was updated for Chrome's saved-login
+  auto-fill. Added §4.5.
