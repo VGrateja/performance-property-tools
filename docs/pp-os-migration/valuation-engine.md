@@ -1,14 +1,24 @@
-# Valuation Engine — hub tool + laptop runner (PR #45, pending Van review)
+# AI Valuation (formerly "Valuation Engine") — hub tool + laptop runner
 
-Status (2026-12-14): **built, not live.** The tool page (`tools/valuation-engine.html`) and
-migration `139_valuation_engine.sql` are in PR #45; the migration is **not applied** (Van
-applies it). The laptop runner (`scripts/job_runner.py`) is in the separate, private
+Renamed 2026-12-15 from "Valuation Engine" to **AI Valuation** everywhere people see it
+(desktop card, search, app bar, page). Internal identifiers keep the old name so nothing
+breaks: the tool key and file `valuation-engine` / `tools/valuation-engine.html` (group tool
+lists, `tool_roles` grants, bookmarks), and the database objects `valuation_jobs`,
+`valuation_job_events`, `valuation_engine_can_write()`.
+
+Status (2026-12-15): **live.** PR #45 shipped the page and migration
+`139_valuation_engine.sql` (applied by Van). The follow-up PR redesigns the page (brand
+Teal, status summary, progress bar, plain-English activity, job history table) and adds
+migration `140_valuation_engine_progress.sql` (a `progress` counts column, the
+`valuation_runners` check-in table for the "Runner online" badge, and renamed cancel
+messages); the page works before 140 is applied and gains the badge and exact counts after.
+The laptop runner (`scripts/job_runner.py`) is in the separate, private
 `valuation-automation` repo. Section 4.5 shows which jobs actually run today.
 
 ## 1. What this is
 
 A hub tool (`tools/valuation-engine.html`, dev-tier gated) that gives staff the same
-capability as the existing local "Valuation Engine Control Center" (a Streamlit app in the
+capability as the existing local "AI Valuation Control Center" (a Streamlit app in the
 separate `valuation-automation` repo, Ian's machine) — monitor and **trigger** the property
 appraisal pipeline (RP Data/PriceFinder comp scraping, price calc, HubSpot sync) — without
 requiring Ian to be logged into his machine, and without losing any current capability.
