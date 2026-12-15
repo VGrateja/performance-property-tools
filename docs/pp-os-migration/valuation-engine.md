@@ -167,7 +167,8 @@ extra (a new password, a check). This step:
 |---|---|---|
 | Batch phase 3 | `phase3_scrape.py` in chunks of 5 until nothing is left to claim; RP Data **sales comps only** (no land or rental comps) | Supported |
 | Batch phase 4 (optional "biggest N groups") | `valuation_lite.py --phase3-groups`: values every member of each scraped group from its representative's comps, no browser, then writes Current Appraisal Value (Manual), Appraisal Date (Manual) and, where Current Appraisal Value is set, Variance to HubSpot | Supported |
-| Batch phase 1, phase 2, single record, HubSpot resync | Marked failed with "not supported by the runner yet". The form shows them disabled | Not yet |
+| Single record (property requests and look-ups) | See §5a | Supported |
+| Batch phase 1, phase 2, HubSpot resync | Marked failed with "This kind of request isn't available yet". The form doesn't offer them | Not yet |
 
 Phases 1 (profile scrape) and 2 (group rebuild) were one-off runs with no reusable script yet.
 
@@ -219,17 +220,53 @@ the phase 3/4 portfolio runs moved to a **Whole portfolio** tab and are labelled
 - **Job details:** any row in Job history opens that job in the main panel; when nothing is
   running, the panel shows your last property request.
 
-**Typed addresses (built, switched off).** The page and runner also support
-`{"addresses": [...]}` (the runner finds each record in HubSpot by address). It is off
-(`ADDRESS_INPUT_ENABLED = false` in the page) because it would put addresses into
-`valuation_jobs.params`, which every signed-in user can read. Before switching it on, Van
-needs to agree to that and restrict reads of the job queue (e.g. limit the select policy, or
-the `params` column, to `valuation_engine_can_write()`).
+**Check before valuing (look-ups).** Every request now starts with a look-up: a
+`single_record` job with `params.check_only = true`, answered by a separate runner thread
+within seconds (even while a long run is going). It reads HubSpot only, never RP Data:
+
+| Look-up params | Result (`result.kind`) |
+|---|---|
+| `{"addresses": [...]}` (typed, up to 50) | `matches`: per address, `exact` / `possible` (closest properties on that street) / `none` |
+| `{"record_ids": [...]}` (pasted links) | `matches`: each record's HubSpot address |
+| `{"client": "<name>"}` | `clients`: matching Client Accounts (name search) |
+| `{"client_id": "<id>", "client_name": "..."}` | `list`: that client's properties (the "Client" association) |
+| `{"need_check": true}` | `list`: the properties step 1 couldn't get comps for, each with a plain reason |
+
+Each property in a result carries `record_id`, its HubSpot `address` and `last_valued`
+(Appraisal Date (Manual)), never a dollar figure. The person ticks what to value; the real
+request then carries **record IDs only**. Look-ups are hidden from the page's history.
+
+**Privacy change for Van to agree (§6 item 0).** A look-up's `params`/`result` hold typed
+addresses, HubSpot addresses and a client name while it is fresh. The runner blanks them an
+hour after the look-up finishes (keeping IDs only). A "Try a different address" request
+holds `params.search_addresses` (`{record_id: address}`) until that job ends; the runner then
+removes it. Everything is still readable by every signed-in user while it exists, so Van
+may prefer to restrict reads of `valuation_jobs` to `valuation_engine_can_write()`.
+To go back to links only, set `ADDRESS_INPUT_ENABLED = false` in the page.
+
+**Other request features (2026-12-15).**
+- **Already valued recently:** properties valued in the last 30 days are flagged and not
+  ticked by default (a re-run within a month reuses the cached comps and gives the same value).
+- **Whole client:** search a Client Account by name and value its properties (up to 50 at once).
+- **Fix the address:** "See which ones" on the Need an address check card lists the step 1
+  failures; any property can be retried with a different search address, and failed rows in
+  a request's results offer "Try a different address" or "Try again". A search address that
+  works is saved on the laptop (`automation_state/address_overrides.json`) and used by later
+  step 1 runs. HubSpot's address is never changed.
+- **Small requests go first:** during step 1 the runner values waiting property requests
+  between chunks (a few minutes), then carries on. During step 2 they wait (it writes
+  HubSpot only at the end, about 45 minutes). Waiting requests are also claimed before
+  waiting portfolio runs.
+- **Monthly automatic update:** with `AUTO_UPDATE=monthly` in the laptop's `.env`, the runner
+  queues step 1 from scratch (`params.fresh`, `created_by` "Automatic monthly update") on the
+  first Saturday of each month from 8 pm, and step 2 when that finishes. The page mirrors this
+  with `AUTO_UPDATE = true` (it shows the next date). Off on the laptop until agreed.
+- **How-to:** a short "How it works" box on the form, open on a first visit.
 
 ## 6. Still open for Van (surface via the PR, not a pre-build gate)
 
-0. **Typed addresses** — OK to store addresses in `valuation_jobs.params` once reads are
-   restricted? (§5a)
+0. **Addresses and client names in look-ups** — OK for them to sit in `valuation_jobs` for up
+   to an hour (then blanked by the runner)? Restrict reads of the job queue? (§5a)
 
 1. **RP Data licensing/ToS** — is unattended, shared-login automation against RP Data
    acceptable, given Sold Check deliberately avoided this shape? (§3)
@@ -253,3 +290,8 @@ the `params` column, to `valuation_engine_can_write()`).
   jobs), per-property results with HubSpot links, job details from the history table, a
   runner-offline warning, and plainer wording for the portfolio steps. Typed-address input
   built but switched off pending Van (§5a).
+- 2026-12-15 — Plain wording for non-technical staff (no "phase", "scrape" or "groups"; counts
+  in properties). Typed addresses switched on via look-ups that the runner answers and then
+  blanks; client search; already-valued-recently flag; address-check list and "Try a different
+  address"; small requests go first during step 1; optional monthly automatic update; a how-to
+  box (§5a).
