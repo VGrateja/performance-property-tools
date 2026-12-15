@@ -256,7 +256,6 @@
       { name: currLabel, type: 'bar', data: curr, itemStyle: { color: COLORS[2] }, barGap: '12%',
         markLine: { silent: true, symbol: 'none', data: [
           { yAxis: 0.025, lineStyle: { color: '#3ecf8e', type: 'dashed' }, label: { formatter: 'Balanced 2.5%', color: '#3ecf8e', position: 'end' } },
-          { yAxis: 0.030, lineStyle: { color: '#3ecf8e', type: 'dashed' }, label: { formatter: 'Balanced 3%', color: '#3ecf8e', position: 'end' } },
         ] } },
     ];
     return o;
