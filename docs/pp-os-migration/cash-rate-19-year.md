@@ -55,3 +55,4 @@ config back to the 18-year rate.
 - 2026-12-11 — December publish: 2.85% / 5.10% → 2.84% / 5.09% (window Jan 2008 – Dec 2026). The change email
   now also goes to Shaene (owner: "make sure Shaene will receive it too starting next month"), and its text says
   "current month included" where it still said "over completed months".
+- 2026-12-15 — The change email now also goes to Saskia (owner: "include Saskia on this email too"): five recipients. Hub only: the hub publishes and sends this email. The OS copies from the hub and does not publish; its own notice list is the Worker environment variable `FORGE_RATE_NOTICE_TO`, not code, so it would need the same address added there if the OS ever sends one.
