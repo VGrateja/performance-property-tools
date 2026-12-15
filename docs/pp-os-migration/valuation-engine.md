@@ -199,7 +199,37 @@ single job. It can be set up as a Windows Scheduled Task once it is live.
   already holds a HubSpot token for the existing pipeline) resolves the record ID to an
   address itself; the hub UI link-outs to HubSpot rather than displaying the address inline.
 
+## 5a. Property requests (2026-12-15)
+
+Staff can value specific properties from the page's **Value properties** tab (now the default;
+the phase 3/4 portfolio runs moved to a **Whole portfolio** tab and are labelled step 1 / step 2).
+
+- **Input:** HubSpot property links (or bare record IDs), one per line, up to 50. The page
+  reads the record ID from `/record/0-420/<id>` and the HubSpot account number from the link,
+  previews what it recognised (and why any line wasn't, e.g. a contact link), and removes
+  duplicates. It queues `single_record` jobs with params
+  `{"record_ids": [...], "portal_id": "..."}` — IDs only, in line with §5.
+- **Runner:** `valuation_lite.py --record-ids ... --summary-file ...` values each record (a
+  cached result from the last 30 days, else a live RP Data scrape) and writes HubSpot once
+  at the end. Cancel stops it and writes nothing.
+- **Results:** `progress`/`result` hold one entry per property: `{ref, record_id, status}`,
+  where `status` is a code (`valued`, `too_few_sales`, `vacant_land`, `not_in_rp_data`,
+  `not_in_hubspot`, …). The page turns codes into plain sentences and links each record
+  to HubSpot. Still no address or dollar figure in the Hub.
+- **Job details:** any row in Job history opens that job in the main panel; when nothing is
+  running, the panel shows your last property request.
+
+**Typed addresses (built, switched off).** The page and runner also support
+`{"addresses": [...]}` (the runner finds each record in HubSpot by address). It is off
+(`ADDRESS_INPUT_ENABLED = false` in the page) because it would put addresses into
+`valuation_jobs.params`, which every signed-in user can read. Before switching it on, Van
+needs to agree to that and restrict reads of the job queue (e.g. limit the select policy, or
+the `params` column, to `valuation_engine_can_write()`).
+
 ## 6. Still open for Van (surface via the PR, not a pre-build gate)
+
+0. **Typed addresses** — OK to store addresses in `valuation_jobs.params` once reads are
+   restricted? (§5a)
 
 1. **RP Data licensing/ToS** — is unattended, shared-login automation against RP Data
    acceptable, given Sold Check deliberately avoided this shape? (§3)
@@ -219,3 +249,7 @@ single job. It can be set up as a Windows Scheduled Task once it is live.
   and unsupported job types are now disabled in the form. The runner (`scripts/job_runner.py`,
   pipeline repo) supports phases 3 and 4. The login section was updated for Chrome's saved-login
   auto-fill. Added §4.5.
+- 2026-12-15 — Property requests: a Value properties tab (HubSpot links → `single_record`
+  jobs), per-property results with HubSpot links, job details from the history table, a
+  runner-offline warning, and plainer wording for the portfolio steps. Typed-address input
+  built but switched off pending Van (§5a).
