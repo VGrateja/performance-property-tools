@@ -3439,8 +3439,12 @@ async function _flushClockPdfLink(){
   try {
     let payload = {};
     try { const { data } = await window.sb.from('report_pdf_links').select('payload').eq('id',1).maybeSingle(); if (data && data.payload && typeof data.payload==='object') payload = data.payload; } catch(_){}
-    payload['clock'] = _pdfLinkQueue.clock; delete _pdfLinkQueue.clock;
+    const rec = _pdfLinkQueue.clock;
+    payload['clock'] = rec; delete _pdfLinkQueue.clock;
     const { error } = await window.sb.from('report_pdf_links').upsert({ id:1, payload:payload }, { onConflict:'id' });
+    /* Saved: Copy PDF Link on this tab follows the download at once (see loadClockPdfLink).
+       The address opens nothing until the file is uploaded, so say so. */
+    if (!error) { _clockPdfUrl = rec.url; toast('Copy PDF Link now points to this PDF. Upload it to Google Cloud.'); }
     if (error) console.warn('[pdf-links] not saved (' + error.message + ') — apply migration 078 or check writer access.');
   } catch(e){ console.warn('[pdf-links] flush failed', e); }
 }
@@ -4447,7 +4451,14 @@ async function loadState(){
    payload {url, edition, updated_at}: any signed-in user reads it, only
    writers (is_writer() via RLS) change it, from "Edit PDF Link" in Edit mode.
    Deliberately NOT in clock_state: a clock Save and the backfill job overwrite
-   that payload whole. Row missing or read failed -> the Edition 10 URL below. */
+   that payload whole.
+   Since 2026-12-17 the button also follows the download. A writer's "Download
+   PDF" already records the file's address under 'clock' in report_pdf_links
+   (_recordClockPdfLink, the link the report picker copies), and the button
+   copies whichever is newer: that address or the typed one. The typed link
+   alone fell two editions behind, because pasting it is a separate step. The
+   address is known from the download, so it opens nothing until that file is
+   uploaded. Neither link readable -> the Edition 10 URL below. */
 const CLOCK_PDF_REGION='property-clock-pdf';
 const CLOCK_PDF_DEFAULT_URL='https://docs.performanceproperty.com.au/research/Clocks/2026/Clock_diagram_Smooth&Workforce_Edition_10_2026-idutw04.pdf';
 let _clockPdfUrl=CLOCK_PDF_DEFAULT_URL;
@@ -4455,10 +4466,24 @@ let _clockPdfUrl=CLOCK_PDF_DEFAULT_URL;
 async function loadClockPdfLink(){
   try{
     if(!window.sb) throw new Error('Supabase client not loaded');
-    const { data, error }=await window.sb.from('reports_state').select('payload').eq('region',CLOCK_PDF_REGION).maybeSingle();
-    if(error) throw error;
-    if(data && data.payload && data.payload.url) _clockPdfUrl=data.payload.url;
+    const [typed, captured]=await Promise.all([
+      window.sb.from('reports_state').select('payload').eq('region',CLOCK_PDF_REGION).maybeSingle(),
+      window.sb.from('report_pdf_links').select('payload').eq('id',1).maybeSingle()
+    ]);
+    if(typed.error) console.warn('[clock] typed pdf link not read', typed.error);
+    if(captured.error) console.warn('[clock] captured pdf link not read', captured.error);
+    const url=_newerClockPdfUrl(typed.data && typed.data.payload, captured.data && captured.data.payload && captured.data.payload.clock);
+    if(url) _clockPdfUrl=url;
   }catch(e){ console.warn('[clock] pdf link load failed, using the default', e); }
+}
+
+/* The link typed into "Edit PDF Link" or the one captured at the last download,
+   whichever is newer. A link whose date cannot be read counts as the older one.
+   Neither -> null, and the caller keeps the built-in link. */
+function _newerClockPdfUrl(typed, captured){
+  const tUrl=typed && typed.url, cUrl=captured && captured.url;
+  if(!tUrl || !cUrl) return tUrl || cUrl || null;
+  return (Date.parse(captured.at)||0) > (Date.parse(typed.updated_at)||0) ? cUrl : tUrl;
 }
 
 function copyClockPdfLink(){

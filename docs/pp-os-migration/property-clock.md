@@ -32,6 +32,14 @@ is `payload.hdr` (`title`, `subtitleL` for Houses, `subtitleR` for Units).
 - **Updating it each edition.** A writer (dev/admin) switches to Edit, clicks "Edit PDF Link", pastes the new URL from the
   docs site and confirms. The page upserts the row; `edition` is read from the `Edition_<n>` part of the URL (null if absent).
   No code change and no deploy. The docs site assigns the URL suffix, so the new URL has to be copied from there.
+- **Follows the download (2026-12-17).** Pasting the link is a separate step from uploading the file, and the stored link
+  fell two editions behind. The button now copies whichever is newer: the typed link (`updated_at`) or the link captured
+  at the last download (`report_pdf_links` payload `clock`, field `at`, written by `_recordClockPdfLink` when a writer
+  uses "Download PDF"; a snapshot view's download is never captured). `loadClockPdfLink` reads both rows and
+  `_newerClockPdfUrl` picks. "Edit PDF Link" still wins when it is used after the download. A writer's download also moves
+  the button in that tab at once and toasts "Copy PDF Link now points to this PDF. Upload it to Google Cloud.", because
+  the address is known from the download and opens nothing until that file is uploaded to
+  `research/Clocks/<year>/`. The page cannot test that the file is there: the docs site sends no cross-origin headers.
 - **pp-os.** The clock screen is `apps/performance-os/web/src/app/property-clock/clock.tsx`: put the button after its
   "Download PDF" button in the `property-clock.toolbar` row, shown to everyone with `view:advisory-tools`. The link needs a
   small read procedure (`view:advisory-tools`) and a write (`view:research-tools`, the clock's existing edit rung) in
@@ -44,3 +52,9 @@ is `payload.hdr` (`title`, `subtitleL` for Houses, `subtitleR` for Units).
 - 2026-11-11: "Copy PDF Link" button right of Download PDF copies the online Property Clock PDF URL. The URL is stored in
   `reports_state` row `property-clock-pdf` (`{url, edition, updated_at}`, seeded with Edition 10, default hard-coded as a
   fallback); writers change it each edition from Edit mode → "Edit PDF Link", no code change.
+- 2026-12-17: "Copy PDF Link" follows the download. It copies the newer of the typed link and the link captured when a
+  writer downloads the clock PDF (`report_pdf_links.clock`), and tells that writer to upload the file. pp-os: work item
+  167 (on staging 2026-12-17) does the same for a download made in pp-os, saving the file's address through
+  `clock.setPdfLink` (full live clock, both dials only). Not ported: a download made in the HUB does not move the pp-os
+  link, because the Worker's backfill leaves the hub's `clock` entry out on purpose. Carrying it across (have
+  `clock.pdfLink` read that entry beside `clock_pdf_link` and answer the newer) is an open decision.
