@@ -1,0 +1,60 @@
+# =============================================================================
+# Pull request first pass.
+#
+# When a pull request opens or gets new commits, sort its changed files by how
+# carefully they need reading (sign-in, database, automation, shared files, the
+# home page), flag data or key files, and list what looks incomplete (stamps
+# not moved, migration without a record row, new page without a registry key or
+# a feature note). The result is one comment on the pull request, updated in
+# place, and the job summary.
+#
+# It reads file NAMES only, runs the script from the BASE branch (never code
+# from the pull request), and approves nothing. Merging stays a person's call.
+# On a pull request from a fork the token cannot comment; the summary still shows.
+# =============================================================================
+
+name: PR first pass
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: pr-triage-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  triage:
+    name: Sort the changed files
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          sparse-checkout: scripts/pr-triage.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: List the files and write the first pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ ! -f scripts/pr-triage.mjs ]; then
+            echo "::notice::scripts/pr-triage.mjs is not on the base branch yet; nothing to do."
+            exit 0
+          fi
+          gh api --paginate "repos/$REPO/pulls/$PR/files" \
+            --jq '.[] | {filename, status, additions, deletions}' | jq -s . > "$RUNNER_TEMP/files.json"
+          node scripts/pr-triage.mjs "$RUNNER_TEMP/files.json" > "$RUNNER_TEMP/triage.md"
+          cat "$RUNNER_TEMP/triage.md" >> "$GITHUB_STEP_SUMMARY"
+          gh pr comment "$PR" --repo "$REPO" --edit-last --create-if-none --body-file "$RUNNER_TEMP/triage.md" \
+            || gh pr comment "$PR" --repo "$REPO" --body-file "$RUNNER_TEMP/triage.md" \
+            || echo "::warning::Could not comment on the pull request (a fork's token is read-only). See the job summary."

@@ -1,0 +1,75 @@
+# =============================================================================
+# One place that emails when a scheduled job fails.
+#
+# Covers the workflows that have no alert step of their own. (Render Deck PDFs,
+# Render Online Reports PDFs and Data Forge PUBLISH send their own email.)
+# To cover a new workflow, add its `name:` to the list below.
+#
+# A workflow_run trigger only fires from the copy of this file on the default
+# branch. "Run workflow" on the Actions page sends a test email, so the alert
+# itself can be checked without waiting for a failure.
+# =============================================================================
+
+name: Alert on failed runs
+
+on:
+  workflow_run:
+    workflows:
+      - "Backup Presentation Decks"
+      - "Doc PDF Dates"
+      - "Data Forge — 1/ GATHER (API ingests)"
+      - "Data Forge — watchdog (missed runs)"
+      - "GC Presentation Images"
+      - "Google Slides watch"
+      - "Infra Projects Reminder (quarterly)"
+      - "Sync Documents dates"
+      - "Weekly digest"
+    types: [completed]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  alert:
+    name: Email the failure
+    if: ${{ github.event_name == 'workflow_dispatch' || contains(fromJSON('["failure","timed_out","startup_failure"]'), github.event.workflow_run.conclusion) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Send the email
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          ALERT_TO:       ${{ secrets.RENDER_ALERT_EMAIL }}
+          WF_NAME:        ${{ github.event.workflow_run.name }}
+          RESULT:         ${{ github.event.workflow_run.conclusion }}
+          TRIGGER:        ${{ github.event.workflow_run.event }}
+          RUN_URL:        ${{ github.event.workflow_run.html_url }}
+          ACTIONS_URL:    ${{ github.server_url }}/${{ github.repository }}/actions
+        run: |
+          if [ -z "$RESEND_API_KEY" ]; then
+            echo "::warning::RESEND_API_KEY not set — failure email skipped."
+            exit 0
+          fi
+          TO="${ALERT_TO:-vandolf@performanceproperty.com.au}"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            SUBJECT="Test: hub failure alerts are working"
+            LEAD="This is a test of the hub's failure alert. Nothing failed."
+            LINK="$ACTIONS_URL"
+            LABEL="Open the Actions page →"
+          else
+            SUBJECT="⚠ Hub job FAILED: $WF_NAME"
+            LEAD="The hub job <strong>$WF_NAME</strong> ended as <strong>$RESULT</strong> (started by: $TRIGGER). Nothing retries it automatically."
+            LINK="$RUN_URL"
+            LABEL="View the failed run →"
+          fi
+          HTML="<p style=\"font-family:Arial,sans-serif;font-size:14px;color:#0f172a\">$LEAD</p><p><a href=\"$LINK\" style=\"display:inline-block;background:#00b6cb;color:#0a1520;padding:11px 22px;border-radius:6px;text-decoration:none;font-weight:700;font-size:13px;font-family:Arial,sans-serif\">$LABEL</a></p>"
+          BODY=$(jq -n \
+            --arg from "Performance Property Alerts <cadence@performanceproperty.com.au>" \
+            --arg to "$TO" \
+            --arg subject "$SUBJECT" \
+            --arg html "$HTML" \
+            '{from:$from, to:$to, subject:$subject, html:$html}')
+          curl -sS -X POST https://api.resend.com/emails \
+            -H "Authorization: Bearer $RESEND_API_KEY" \
+            -H "Content-Type: application/json" \
+            -d "$BODY" || echo "::warning::Could not send the failure-alert email."
