@@ -136,6 +136,7 @@ one launcher, `scripts/run-jsa-jobcreation.cmd`.
 
 - Every `rdp_raw_series` write is upsert-only on the 5-column key — never deletes rows the API dropped.
 - JSONB stores read-then-merge: pop-pyramid keeps manual regionals; act-industry only touches `canberra`; remplan-industry only touches its 35 regions; demand_inputs keeps manual REA listings; national_only / commercial pin/merge against seeds.
+- `ingest-national-only` keeps the stored IMF figures (debt-to-GDP, GDP by country) when imf.org refuses the request, instead of failing the whole ingest (the CI runner was refused on 2026-11-09 and 2026-12-10). The status message names the date the kept figures are from; stored figures older than 200 days still fail the run.
 - SQM ingests refuse to write when nothing parsed ("Nothing parsed — refusing to write") to avoid wiping good data with an empty scrape.
 
 ### 3d. Explicitly out of GATHER scope (manual)

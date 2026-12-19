@@ -97,8 +97,23 @@ try {
   }
   // ── Govt Debt to GDP (AUS) + GDP-by-country: IMF DataMapper ──
   const imf = async ind => { const j = await fetchJsonRetry(`https://www.imf.org/external/datamapper/api/v1/${ind}/${COUNTRIES.map(c => c[0]).join(',')}`, 'application/json'); return (j.values && j.values[ind]) || {}; };
-  const gdpAll = await imf('NGDPD'), debtAll = await imf('GGXWDG_NGDP');
-  {
+  // imf.org refuses cloud addresses some months (403 "Access Denied" to the CI runner on 2026-11-09 and
+  // 2026-12-10), which used to fail this whole ingest. When it does, keep the IMF figures already in the
+  // store and carry on with the other series. Stored figures older than IMF_MAX_AGE_DAYS still fail the run.
+  const IMF_MAX_AGE_DAYS = 200;   // the IMF revises these twice a year
+  let gdpAll, debtAll, netAll, imfKept = null;
+  try { gdpAll = await imf('NGDPD'); debtAll = await imf('GGXWDG_NGDP'); netAll = await imf('GGXWDN_G01_GDP_PT'); }
+  catch (e) {
+    const { data: row } = await sb.from('forge_national_only').select('data').eq('id', 'latest').maybeSingle();
+    const prev = (row && row.data) || {}, asOf = prev.meta && (prev.meta.imfAsOf || prev.meta.updatedAt);
+    const ageDays = asOf ? (Date.now() - new Date(asOf).getTime()) / 864e5 : Infinity;
+    if (!(prev.govtDebtGdp && prev.govtDebtGdp.years.length && prev.gdpByCountry && prev.gdpByCountry.rows.length) || !(ageDays <= IMF_MAX_AGE_DAYS))
+      throw new Error(`IMF unreachable (${e.message}) and the store holds no IMF figures newer than ${IMF_MAX_AGE_DAYS} days to keep`);
+    data.govtDebtGdp = prev.govtDebtGdp; data.gdpByCountry = prev.gdpByCountry; imfKept = asOf;
+    console.warn(`  ⚠ IMF unreachable (${e.message.slice(0, 40)}…) — kept the stored IMF figures from ${asOf.slice(0, 10)}.`);
+  }
+  data.meta.imfAsOf = imfKept || data.meta.updatedAt;
+  if (!imfKept) {
     // Govt debt-to-GDP = NET general government, LIVE from the IMF DataMapper.
     // (History: this was a hand-seeded series from the old Data Dump because the
     // indicator code tried back then — GGXWDN_NGDP — returned nothing for AUS.
@@ -107,14 +122,13 @@ try {
     // matched to ANY published measure and had an impossible 45→34.5 move into
     // COVID-2020 — rebuilt on Van's call, 2026-08-10.) The by-country comparison
     // (p28) stays on IMF gross (debtAll). Values are % of GDP, 1dp.
-    const netAll = await imf('GGXWDN_G01_GDP_PT');
     const NET = netAll.AUS || {};
     const years = Object.keys(NET).sort();
     if (!years.length) throw new Error('IMF net-debt series empty for AUS — check indicator GGXWDN_G01_GDP_PT');
     data.govtDebtGdp = { years, values: years.map(y => Math.round(NET[y] * 10) / 10), unit: '% of GDP',
       note: 'IMF DataMapper GGXWDN_G01_GDP_PT — general government NET debt, % of GDP (incl. IMF projections); auto-refreshes with this ingest' };
   }
-  {
+  if (!imfKept) {
     // reference year = latest ≤ current year present for Australia
     const yrs = Object.keys(gdpAll.AUS || {}).filter(y => +y <= new Date().getUTCFullYear()).sort(); const refYear = yrs[yrs.length - 1];
     const rows = COUNTRIES.map(([code, name]) => ({ code, country: name, gdpTn: (gdpAll[code] && gdpAll[code][refYear] != null) ? +(gdpAll[code][refYear] / 1000).toFixed(2) : null, debtPct: (debtAll[code] && debtAll[code][refYear] != null) ? debtAll[code][refYear] : null }))
@@ -160,6 +174,6 @@ const now = new Date().toISOString();
 const { error } = await sb.from('forge_national_only').upsert({ id: 'latest', data, uploaded_at: now, updated_at: now, uploaded_by: 'national-only-ingest' }, { onConflict: 'id' });
 if (error) { console.error('\n', error.message); await recordStatus('error', error.message); process.exit(1); }
 await sb.from('rdp_runs').insert({ dataset: 'raw', source_month: `National Only ${now.slice(0, 7)}`, row_count: 7, status: 'ok', notes: `forge_national_only: workDone(CWD) + govtDebtGdp(IMF) + householdDebtIncome(RBA) + gdpByCountry(IMF ${data.gdpByCountry.year}) + cashRate(RBA) + seeded budget/composition` });
-await recordStatus('ok', `5 API series + 2 seeded; GDP-by-country ref ${data.gdpByCountry.year}.`, { row_count: 7, latest_year: +data.gdpByCountry.year });
+await recordStatus('ok', `5 API series + 2 seeded; GDP-by-country ref ${data.gdpByCountry.year}.` + (data.meta.imfAsOf === data.meta.updatedAt ? '' : ` IMF unreachable this run: kept its figures from ${data.meta.imfAsOf.slice(0, 10)}.`), { row_count: 7, latest_year: +data.gdpByCountry.year });
 console.log('\n✓ Wrote forge_national_only.');
 process.exit(0);
