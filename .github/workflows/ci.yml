@@ -1,14 +1,21 @@
 # =============================================================================
 # CI sanity gate for the no-build static site.
 #
-# Runs scripts/check-static.mjs on every push + pull request:
+# Two jobs on every push + pull request:
+#
+# 1. Static checks — scripts/check-static.mjs:
 #   • node --check on every shared/ + scripts/ .js/.mjs (syntax)
 #   • broken local-ref scan across the HTML tools + shared CSS
+#   • every inline <script> block of every page parses
+#   No dependencies — the checker uses Node built-ins only, so there's no
+#   `npm install` step (fast: just checkout + node + run). This is the gate
+#   that catches the stray-brace / renamed-asset class of bugs that would
+#   otherwise only surface live, since GitHub Pages has no build step.
 #
-# No dependencies — the checker uses Node built-ins only, so there's no
-# `npm install` step (fast: just checkout + node + run). This is the gate
-# that catches the stray-brace / renamed-asset class of bugs that would
-# otherwise only surface live, since GitHub Pages has no build step.
+# 2. Page smoke test — scripts/smoke-pages.mjs:
+#   opens every page in headless Chrome with a stand-in database (nothing
+#   reaches the live project, no secrets needed) and fails on an uncaught
+#   error, a missing local file, or a page that bounces away.
 # =============================================================================
 
 name: CI
@@ -41,3 +48,26 @@ jobs:
 
       - name: Run static checks
         run: node scripts/check-static.mjs
+
+      - name: Run script tests
+        run: node scripts/valuation-score.test.mjs
+
+  smoke:
+    name: Page smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # Same install as the PDF renderers: puppeteer brings its own Chrome.
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Open every page with a stand-in database
+        run: node scripts/smoke-pages.mjs

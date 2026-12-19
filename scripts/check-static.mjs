@@ -14,6 +14,17 @@
 //      exists on disk. Catches a renamed asset / moved shared file that a
 //      tool still references (e.g. sydney-coverpage.jpg → global-coverpage.jpg).
 //
+//   3. INLINE SCRIPT SYNTAX — every inline <script> block of every page
+//      (root, tools/, client/) must parse. The tools are single files, so
+//      most of their code never passes through check 1. A block that fails
+//      to parse stops that whole block from running in the browser.
+//
+//   4. MIGRATION RECORD — every file in supabase/migrations/ has exactly one
+//      row in supabase/APPLIED_MIGRATIONS.md, every row names a file that
+//      exists, and every status is a known one. Migrations are applied by
+//      hand to a database with no staging copy; the record is how anyone
+//      knows what is live. Rows still `pending` are listed, not failed.
+//
 // No dependencies — Node built-ins only. Run locally with `npm run check`
 // or in CI via .github/workflows/ci.yml. Exits non-zero on any failure.
 //
@@ -25,9 +36,11 @@
 // =============================================================================
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync, statSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, dirname, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -148,8 +161,101 @@ const refFiles = [
 ];
 refFiles.forEach(scanRefs);
 
+/* ── check 3: inline script syntax ──────────────────────────────
+   Compiles each inline block without running it. Classic blocks go
+   through vm.Script (lineOffset makes the error name the line in the
+   .html file); module blocks are written to a temp .mjs and given to
+   `node --check`. Blocks with a src, and non-JS types (JSON, templates,
+   import maps), are skipped. */
+const pageFiles = [
+  ...listFiles('.',      ['.html']),
+  ...listFiles('tools',  ['.html']),
+  ...listFiles('client', ['.html']),
+];
+// Inline blocks of a page, as the browser sees them: a <script> inside an HTML comment is not one.
+function inlineScripts(html) {
+  const out = [];
+  const OPEN = /<!--|<script\b([^>]*)>/gi;
+  const CLOSE = /<\/script\s*>/gi;
+  let i = 0;
+  for (;;) {
+    OPEN.lastIndex = i;
+    const m = OPEN.exec(html);
+    if (!m) break;
+    if (m[0] === '<!--') {
+      const end = html.indexOf('-->', m.index + 4);
+      if (end === -1) break;
+      i = end + 3;
+      continue;
+    }
+    const start = m.index + m[0].length;
+    CLOSE.lastIndex = start;
+    const c = CLOSE.exec(html);
+    if (!c) break;
+    out.push({ attrs: m[1] || '', code: html.slice(start, c.index), start });
+    i = c.index + c[0].length;
+  }
+  return out;
+}
+let inlineChecked = 0;
+let tmp = null;
+for (const rel of pageFiles) {
+  let html;
+  try { html = readFileSync(join(ROOT, rel), 'utf8'); } catch { continue; }
+  for (const { attrs, code, start } of inlineScripts(html)) {
+    if (/\bsrc\s*=/i.test(attrs)) continue;
+    const type = (attrs.match(/\btype\s*=\s*["']?([^"'\s>]+)/i) || [])[1] || 'text/javascript';
+    const isModule = type === 'module';
+    if (!isModule && !/^(?:text|application)\/(?:java|ecma)script$/i.test(type)) continue;
+    if (!code.trim()) continue;
+    const line = html.slice(0, start).split('\n').length;
+    inlineChecked++;
+    try {
+      if (isModule) {
+        tmp = tmp || mkdtempSync(join(tmpdir(), 'check-static-'));
+        const file = join(tmp, 'block.mjs');
+        writeFileSync(file, code);
+        execFileSync(process.execPath, ['--check', file], { stdio: 'pipe' });
+      } else {
+        new vm.Script(code, { filename: rel, lineOffset: line - 1 });
+      }
+    } catch (e) {
+      const detail = (e.stderr ? e.stderr.toString().trim().split('\n').slice(0, 4).join('\n    ') : `${e.name}: ${e.message}` + (e.stack && /:\d+/.test(e.stack.split('\n')[0]) ? `  (${e.stack.split('\n')[0]})` : ''));
+      fail(`Inline script: ${rel} (block starting at line ${line})\n    ${detail}`);
+    }
+  }
+}
+if (tmp) { try { rmSync(tmp, { recursive: true, force: true }); } catch {} }
+
+/* ── check 4: migration record ──────────────────────────────────── */
+const LEDGER = 'supabase/APPLIED_MIGRATIONS.md';
+const STATUSES = ['applied', 'pending', 'pre-ledger', 'not-applied'];
+const migrationFiles = listFiles('supabase/migrations', ['.sql']).map(p => p.replace(/\\/g, '/').split('/').pop());
+const pendingMigrations = [];
+if (migrationFiles.length) {
+  let ledger = null;
+  try { ledger = readFileSync(join(ROOT, LEDGER), 'utf8'); } catch { fail(`Migration record: ${LEDGER} is missing`); }
+  if (ledger !== null) {
+    const seen = new Map();
+    for (const line of ledger.split(/\r?\n/)) {
+      const cells = line.split('|').map(c => c.trim());
+      if (cells.length < 5 || !/\.sql$/.test(cells[1])) continue;
+      seen.set(cells[1], (seen.get(cells[1]) || 0) + 1);
+      if (!STATUSES.includes(cells[2])) fail(`Migration record: ${cells[1]} has status "${cells[2]}" (use one of: ${STATUSES.join(', ')})`);
+      if (cells[2] === 'pending') pendingMigrations.push(cells[1]);
+      if (cells[2] === 'applied' && !cells[3]) fail(`Migration record: ${cells[1]} is marked applied with no date`);
+      if (!migrationFiles.includes(cells[1])) fail(`Migration record: a row names ${cells[1]}, which is not in supabase/migrations/`);
+    }
+    for (const f of migrationFiles) {
+      if (!seen.has(f)) fail(`Migration record: ${f} has no row in ${LEDGER} (add one, status pending)`);
+      else if (seen.get(f) > 1) fail(`Migration record: ${f} has ${seen.get(f)} rows in ${LEDGER}`);
+    }
+  }
+}
+
 /* ── report ────────────────────────────────────────────────────── */
-console.log(`Checked ${jsChecked}/${jsFiles.length} JS files and ${refFiles.length} HTML/CSS files for local refs.`);
+console.log(`Checked ${jsChecked}/${jsFiles.length} JS files, ${refFiles.length} HTML/CSS files for local refs, ${inlineChecked} inline script blocks in ${pageFiles.length} pages, and ${migrationFiles.length} migration records.`);
+if (pendingMigrations.length) console.log(`Migrations not applied yet: ${pendingMigrations.join(', ')}`);
 if (failures.length) {
   console.error(`\n✗ ${failures.length} problem(s):\n`);
   for (const f of failures) console.error('  • ' + f);
