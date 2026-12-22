@@ -14,7 +14,7 @@
 //   4. Build a small HTML email and POST it to Resend.
 //
 // Env vars (set via `supabase secrets set …`):
-//   RESEND_API_KEY      Resend secret (required) — shared with notify-cadence.
+//   RESEND_API_KEY      Resend secret (required).
 //   CLOCK_OWNER_EMAIL   The "me" whose own saves are NOT notified
 //                       (default: vandolf@performanceproperty.com.au).
 //   CLOCK_NOTIFY_TO     Who receives the alert

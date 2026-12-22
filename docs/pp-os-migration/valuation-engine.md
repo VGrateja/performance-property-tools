@@ -76,16 +76,16 @@ licensing/ToS question for Van to weigh — not something to assume away because
 
 - Copy the OS chrome boot path from an existing tool (per ONBOARDING §7): `shared/os-chrome.js`
   + `shared/os-theme.css`, section = `analytics` or a new section — TBD with Van.
-- Gate: dev tier **or** a per-tool grant, same pattern as Scorecards
-  (`scorecard_can_write() = is_writer() OR has_tool_role('scorecards')`). This is the fix for
+- Gate: dev tier **or** a per-tool grant, same pattern as Sold Check
+  (`sold_check_can_write() = is_writer() OR has_tool_role('sold-check', 'editor')`). This is the fix for
   "colleagues other than Van must be able to use it" — today **only Van is `dev` tier**, so
   without the tool-scoped grant, this feature would be Van-only in practice. Recommend:
   `valuation_engine_can_operate() = current_tier() = 'dev' OR has_tool_role('valuation-engine')`,
   and Van grants specific colleagues `valuation-engine:editor` from the existing Roles panel —
-  no new UI needed, it's the same mechanism Scorecards already uses.
+  no new UI needed, it's the same mechanism Sold Check already uses.
 - UI: a queue/status view (jobs + their state, counts, last-run time) + a "New job" form
   (address or batch parameters) that inserts a row into `valuation_jobs`. Live updates via
-  Supabase Realtime (same pattern as `cadence.html`).
+  Supabase Realtime.
 - Viewer vs Editor: Viewer sees status only; Editor (operator) can submit/cancel jobs — mirrors
   the Sold Check Viewer/Editor split.
 
@@ -117,7 +117,7 @@ create table public.valuation_job_events (
   message text not null                     -- one line of progress, e.g. "Chunk done: 20/1133"
 );
 
--- RLS: operator-gated (dev tier or tool_roles grant), mirrors scorecards pattern
+-- RLS: operator-gated (dev tier or tool_roles grant), mirrors the sold-check pattern
 alter table public.valuation_jobs enable row level security;
 alter table public.valuation_job_events enable row level security;
 -- policies: select for any signed-in staff (status visibility); insert/update only

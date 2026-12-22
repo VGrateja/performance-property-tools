@@ -62,7 +62,7 @@ yourself it needs a real HTTP server, not `file://`.
   everywhere) · `company`, shown as "Staff" (view and download) · `client`/`guest` (dormant, no members). Global writes
   need `is_writer()` (dev or admin), enforced by RLS, so a UI bug cannot write.
 - **Per-tool editors** live in `public.tool_roles`, checked by `has_tool_role(tool, role)`. A tool that needs its own
-  editors gets a predicate such as `scorecard_can_write() = is_writer() OR has_tool_role('scorecards')` and its RLS uses
+  editors gets a predicate such as `sold_check_can_write() = is_writer() OR has_tool_role('sold-check', 'editor')` and its RLS uses
   it. Copy that pattern for a new tool.
 - **Groups** (`hub_groups` + `profiles.team`): allowed tools = the company baseline plus the person's group. Dev sees
   all; an unassigned admin sees all. Applied to cards, dock, search, pins and the deep-link bounce in `auth-gate.js`.

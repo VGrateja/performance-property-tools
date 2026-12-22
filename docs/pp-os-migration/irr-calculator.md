@@ -68,7 +68,7 @@ sold-check panel says so — so a project without it degrades to per-browser con
 
 - Trigger `trg_irr_book_touch`: `updated_at := now()`, `updated_by := jwt email`. Matches
   `sold_check_properties_touch()` rather than `touch_updated_at()`, which writes `auth.uid()`.
-- Writes: `irr_calculator_can_write() = is_writer() OR has_tool_role('irr-calculator', 'editor')` — the scorecards / sold-check
+- Writes: `irr_calculator_can_write() = is_writer() OR has_tool_role('irr-calculator', 'editor')` — the sold-check
   tool-scoped pattern, so a Viewer can be given edit rights inside this one tool.
 - **Reads are writers only.** The body carries real client addresses and purchase prices. `sold_check_properties` holds the
   same addresses under read-for-any-authenticated; these tables start narrower so that widening them is a decision someone

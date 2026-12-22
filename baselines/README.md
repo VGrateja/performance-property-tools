@@ -14,7 +14,6 @@ Capture list (do each just before that tool’s session — Van + Claude togethe
 - [ ] `online-reports-full-pdf-…` — one region (Melbourne), Full download
 - [ ] `online-reports-lite-pdf-…` — same region, Lite
 - [ ] `national-report-pdf-…` / `commercial-report-pdf-…`
-- [ ] `tenant-summary-onepager-…`
 - [ ] `demand-score-csv-…` (text — quick diff)
 
 Files here are local-only test artifacts (gitignored on this branch).

@@ -69,8 +69,8 @@ and the unit and street numbers are kept; runs of spaces collapse to one; the re
 - **Read:** any signed-in user (`to authenticated using (true)` on both tables). The hub page is reached through the `sold-check`
   group tick (auth-gate). Dev and unassigned admins see it automatically.
 - **Write** (insert, update and delete on both tables): `public.sold_check_can_write()` = `is_writer() OR
-  has_tool_role('sold-check','editor')`. This is a `security definer` sql function in the `scorecard_can_write()` pattern. Van
-  grants Ben and Rachel editor rights from the Roles panel without making them admins.
+  has_tool_role('sold-check','editor')`. This is a `security definer` sql function. The owner
+  grants named staff editor rights from the Roles panel without making them admins.
 - **anon:** nothing (grants revoked).
 - **Client gate:** `S.canw` is true when the view-as tier is dev or admin, or when the user has a `tool_roles` row for
   `sold-check` editor. A dev or admin viewing as staff sees the viewer page. Writer-only elements carry `data-writer-only` and are

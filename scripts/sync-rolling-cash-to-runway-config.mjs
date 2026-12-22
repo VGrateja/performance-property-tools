@@ -59,8 +59,8 @@ console.log(`config forecast: cash ${(fc.cash * 100).toFixed(2)}% → ${(cashNew
 /* Email Pre DD + Jonathan when the assumption moves (Saskia 2026-08-10 via
    Van 2026-08-11). Fail-soft: a mail hiccup must never fail the publish.
    --notify-current sends the CURRENT assumption without requiring a change
-   (inaugural/baseline note or a test). Needs RESEND_API_KEY (same secret as
-   the scorecard reminders); silently skipped when absent (local runs). */
+   (inaugural/baseline note or a test). Needs RESEND_API_KEY; silently
+   skipped when absent (local runs). */
 /* Shaene added 2026-12-11 (Van: "make sure Shaene will receive it too starting next month"); Saskia added 2026-12-15 (Van: "include Saskia on this email too"). */
 const NOTIFY_TO = (process.env.RATE_NOTIFY_TO || 'ppc@performanceproperty.com.au,jonathan@performanceproperty.com.au,vandolf@performanceproperty.com.au,shaene@performanceproperty.com.au,saskia@performanceproperty.com.au').split(',').map(s => s.trim());
 /* Sender: research@ (Van 2026-08-11) — any address works because the DOMAIN is
