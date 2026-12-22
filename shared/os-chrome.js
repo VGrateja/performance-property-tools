@@ -52,8 +52,7 @@
   };
   /* Section accents = the Brand Guidelines accent palette (p14) with gradient
      ends taken from each accent's official tone ramp (p15) — every value below
-     is a sanctioned brand tone. PM wears Eucalyptus (the Asset Management
-     sub-brand pairing, p27). Snapped from the old near-miss hues 2026-07-15. */
+     is a sanctioned brand tone. Snapped from the old near-miss hues 2026-07-15. */
   /* ONE BRAND ACCENT (Van 2026-08-24). Each section used to carry its own
      colour, which left the app-bar chip on every tool page — and any .os-kit
      control that reads --a1/--a2 — in the old per-section hue while the hub
@@ -64,11 +63,9 @@
   var SECTIONS = {
     analytics: { name: 'Analytics Hub',       a1: BRAND_A1, a2: BRAND_A2, glyph: 'pulse'   },
     vault:     { name: 'The Vault',           a1: BRAND_A1, a2: BRAND_A2, glyph: 'lock'    },
-    pm:        { name: 'Property Management', a1: BRAND_A1, a2: BRAND_A2, glyph: 'check'   },
     arena:     { name: 'Performance Arena',   a1: BRAND_A1, a2: BRAND_A2, glyph: 'game'    },
     docs:      { name: 'Documents & Reports', a1: BRAND_A1, a2: BRAND_A2, glyph: 'book'    },
-    present:   { name: 'Presentations',       a1: BRAND_A1, a2: BRAND_A2, glyph: 'present' },
-    people:    { name: 'People & Culture',    a1: BRAND_A1, a2: BRAND_A2, glyph: 'people'  }
+    present:   { name: 'Presentations',       a1: BRAND_A1, a2: BRAND_A2, glyph: 'present' }
   };
 
   /* ── mode / period / shade (identical rules to the desktop mockup) ──────── */

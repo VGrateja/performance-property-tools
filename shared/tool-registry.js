@@ -80,14 +80,9 @@
        grant it (the page gate + RLS both demand dev tier), so offering the
        checkbox would imply access that ticking it can never produce. */
     'usage-analytics':  { sec: 'vault',     file: 'usage-analytics.html',        label: 'Usage Analytics', devOnly: true },
-    /* RETIRED 2026-08-24 (Van): the 'pm' (Property Management) and 'people'
-       (People & Culture) sections are gone from the hub — Cadence, Tenant
-       Application Summary and Performance Scorecards are no longer offered
-       anywhere, and Scorecards now lives in the upcoming Performance OS.
-       Their keys are removed so nothing can reference them: no Groups tick,
-       no search hit, no desktop pin, no deep-link gate entry. The tool pages
-       and their Supabase tables are DELIBERATELY left in place for now —
-       Van parked the complete deletion (files, git history, tables). */
+    /* RETIRED 2026-08-24: Cadence, Tenant Application Summary, Performance Scorecards.
+       Their pages, tables and functions were deleted 2026-09-30 (migration 123).
+       Keep their keys and their two sections ('pm', 'people') out of this list. */
     /* arena ('arena' = the arcade landing page itself) */
     'arena':            { sec: 'arena',     file: 'arena.html',                  label: 'Performance Arena' },
     'arena-typing':     { sec: 'arena',     file: 'arena-typing.html',           label: 'Typing Test' },
@@ -111,7 +106,6 @@
        just this key gives a group the curated card without the master, and the
        tool forces the filtered view for that user however they reach the URL. */
     'bs-slides-curated':{ sec: 'present',   file: 'buying-selling-slides.html',  label: 'Buying/Selling Slide (curated)' }
-    /* 'people' section retired 2026-08-24 — see the note by the old 'pm' keys */
   };
 
   /* Pre-migration fallback = EXACTLY today's company-tier-visible hub.
@@ -162,14 +156,13 @@
   };
 
   /* Is a dock section visible?  With no resolved state (or externals) this
-     reproduces TODAY'S gates exactly (_hubIsStaff/_hubIsLeadsPlus mirror), so
+     reproduces TODAY'S gates exactly (_hubIsStaff mirror), so
      the pre-resolution hub is pixel-identical to the current one. */
   window.ppSectionAllowed = function (sec) {
     var st = (typeof window.ppAllowedState === 'function') && window.ppAllowedState();
     if (!st || st.mode === 'external') {
       var l = (typeof window.getAccessLevel === 'function') ? window.getAccessLevel() : '';
-      if (sec === 'pm' || sec === 'vault') return l === 'dev' || l === 'admin';
-      if (sec === 'people') return l === 'dev' || l === 'admin' || l === 'leads';
+      if (sec === 'vault') return l === 'dev' || l === 'admin';
       return true;
     }
     if (st.mode === 'all') return true;
