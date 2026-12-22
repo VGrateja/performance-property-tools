@@ -67,3 +67,5 @@ request, 2026-09-09).
 - 2026-09-09: copy writes a hyperlink named after the report as well as the plain URL.
 - 2026-12-19: page errors reported through `shared/error-reporter.js`.
 - 2026-12-22: note written from the code as it stands; no behaviour change.
+- 2026-12-22: the database library is pinned to 2.112.3 with an integrity hash, like every other page (it loaded the
+  floating `@2` with no hash).
