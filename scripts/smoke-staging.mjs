@@ -12,9 +12,9 @@
 //   1. throws an uncaught error while it loads;
 //   2. gets an error answer to a database READ (a broken query or grant);
 //   3. asks the site for a file that is not there.
-// A page the test account is not allowed to open bounces to the home page;
-// that is reported as SKIP, not as a failure, and counted, so the coverage
-// is honest.
+// A dev-only page refuses the test account (it covers itself, then goes to the
+// home page). That is reported as SKIP and named in the summary, so the coverage
+// is honest. Any other page that refuses the test account is a failure.
 //
 // READ-ONLY BY CONSTRUCTION. The site talks to the live database (staging has
 // no database of its own), so the browser is fenced: every request to the
@@ -44,6 +44,9 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 try { process.loadEnvFile(join(ROOT, '.env')); } catch { /* no .env: the environment must carry the values */ }
 const SETTLE_MS = 3000;
+/* pages whose own gate lets only the dev tier in. The test account is company tier, so these refuse it by design and are
+   reported as SKIP. Any other page that refuses it is a failure: the check cannot vouch for a page it could not open. */
+const DEV_ONLY = new Set(['tools/data-architecture.html', 'tools/usage-analytics.html']);
 const PARALLEL = 4;
 const argv = process.argv.slice(2);
 const bi = argv.indexOf('--base');
@@ -119,11 +122,17 @@ async function smoke(browser, rel) {
   try {
     await page.goto(BASE + rel, { waitUntil: 'load', timeout: 60000 });
     await new Promise(r => setTimeout(r, SETTLE_MS));
+    /* A dev-only page covers itself (body class "<xx>-denied") and goes home 2.6 s after its gate decides, which can
+       be before or after this look. Read the cover as well as the address, so the answer does not depend on timing. */
+    const cover = () => page.evaluate(() => /(^|\s)[a-z]+-denied(\s|$)/.test(document.body.className));
+    let covered = false;
+    try { covered = await cover(); }
+    catch { await new Promise(r => setTimeout(r, 1500)); covered = await cover().catch(() => false); }   // caught mid-bounce: look again once it has landed
     const at = page.url().split(/[?#]/)[0];
     if (at !== BASE + rel) {
       if (at === BASE || at === BASE + 'index.html') skipped = true;
       else problems.push('left the page: ended at ' + at.replace(BASE, '/'));
-    }
+    } else if (covered) skipped = true;
   } catch (e) {
     problems.push('did not load: ' + String(e.message || e).split('\n')[0].slice(0, 200));
   }
@@ -148,18 +157,20 @@ await browser.close();
 
 /* ── report ────────────────────────────────────────────────────── */
 results.sort((a, b) => a.rel.localeCompare(b.rel));
-let failed = 0, knownHit = 0, skips = 0;
+let failed = 0, knownHit = 0;
+const skips = [];
 for (const r of results) {
   const list = known[r.rel] || [];
   const fresh = r.problems.filter(p => !list.some(k => p.includes(k.match)));
   const old = r.problems.filter(p => list.some(k => p.includes(k.match)));
   if (fresh.length) { failed++; console.log(`FAIL   ${r.rel}`); for (const p of fresh) console.log(`         ${p}`); }
-  else if (r.skipped) { skips++; console.log(`SKIP   ${r.rel}  (the test account is not allowed to open it)`); }
+  else if (r.skipped && !DEV_ONLY.has(r.rel)) { failed++; console.log(`FAIL   ${r.rel}`); console.log('         the test account was sent away from a page it should be able to open'); }
+  else if (r.skipped) { skips.push(r.rel); console.log(`SKIP   ${r.rel}  (dev tier only: the test account is not allowed to open it)`); }
   else if (old.length) { knownHit++; console.log(`KNOWN  ${r.rel}  (${old.length} known)`); }
   else console.log(`PASS   ${r.rel}`);
   for (const k of list.filter(k => !r.problems.some(p => p.includes(k.match)))) console.log(`         FIXED: "${k.match}" no longer happens; remove it from smoke-staging.known.json`);
   for (const n of r.notes) console.log(`         note: ${n}`);
 }
-console.log(`\n${results.length - failed - skips} of ${results.length} pages pass` + (skips ? `, ${skips} skipped` : '') + (knownHit ? ` (${knownHit} with known failures)` : '') + '.');
+console.log(`\n${results.length - failed - skips.length} of ${results.length} pages pass` + (skips.length ? `, ${skips.length} skipped (${skips.join(', ')})` : '') + (knownHit ? ` (${knownHit} with known failures)` : '') + '.');
 if (failed) { console.error(`✗ ${failed} page(s) failed.`); process.exit(1); }
 console.log('✓ Staging check passed.');
