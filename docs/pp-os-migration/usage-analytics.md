@@ -77,3 +77,5 @@ choice.
 - 2026-07-31: internal traffic included by default; hidden from the Groups panel; errors can be marked fixed (096).
 - 2026-12-19: the page loads `shared/error-reporter.js`.
 - 2026-12-22: note written from the code as it stands; no behaviour change.
+- 2026-12-22: the `?demo=1` sample accounts and two comments use made-up names instead of staff names, because the
+  repo is public. The demo figures are unchanged.

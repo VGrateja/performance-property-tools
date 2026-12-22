@@ -76,3 +76,4 @@ The modal launcher copies Usage Analytics on the owner's request.
 - 2026-09-03 and 2026-09-08: IR Samples, the client Summary and the Bookshelf added to the map.
 - 2026-12-19: the page loads `shared/error-reporter.js`.
 - 2026-12-22: note written from the code as it stands; no behaviour change.
+- 2026-12-22: the refusal cover no longer names a person.
