@@ -117,6 +117,6 @@ const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#0f1
   `<h3 style="margin:16px 0 4px;font-size:15px">${esc(s.title)}${s.count === null ? '' : ` (${s.count})`}</h3><ul style="margin:0;padding-left:20px">` +
   (s.error ? [`could not be read: ${s.error}`] : s.lines).map((l) => `<li>${esc(l).replace(/(https:\/\/\S+)/g, '<a href="$1">open</a>')}</li>`).join('') + '</ul>').join('') + '</div>';
 const res = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-  body: JSON.stringify({ from: 'Performance Property Alerts <cadence@performanceproperty.com.au>', to: process.env.DIGEST_TO, subject, html }) });
+  body: JSON.stringify({ from: 'Performance Property Alerts <alerts@performanceproperty.com.au>', to: process.env.DIGEST_TO, subject, html }) });
 if (!res.ok) { console.error(`Resend answered ${res.status}; the digest was not sent.`); process.exit(1); }
 console.log('sent: ' + subject);

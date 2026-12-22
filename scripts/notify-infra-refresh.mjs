@@ -11,7 +11,7 @@
 // ============================================================================
 const RESEND_KEY = process.env.RESEND_API_KEY;
 const TO         = process.env.INFRA_REMINDER_TO || 'vandolf@performanceproperty.com.au';
-const FROM_EMAIL = process.env.SCORECARD_FROM_EMAIL || 'Performance Property Tools <scorecards@performanceproperty.com.au>';
+const FROM_EMAIL = process.env.SCORECARD_FROM_EMAIL || 'Performance Property Tools <alerts@performanceproperty.com.au>';
 if (!RESEND_KEY) { console.error('RESEND_API_KEY missing'); process.exit(1); }
 
 const REGIONS = ['Rockingham', 'Mandurah', 'Townsville', 'Darwin'];
