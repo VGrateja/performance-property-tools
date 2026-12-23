@@ -1298,6 +1298,10 @@ async function _initAuth() {
     /* Restore session if one exists from a previous visit. Runs AFTER
        the onAuthStateChange handler is wired so the recovery flow above
        is guaranteed to fire. */
+    /* index.html reveals the hub from this tab's memory (pp_auth) before the
+       session below is checked. Remember that, for the dead-session case. */
+    let shownFromMemory = false;
+    try { shownFromMemory = sessionStorage.getItem('pp_auth') === '1'; } catch (e) {}
     const profile = await _hydrateFromSession();
     if (profile && profile.status === 'active') {
       /* showMain() sets _pp_currentView='hub' and body.on-hub, which the
@@ -1315,6 +1319,23 @@ async function _initAuth() {
       /* Stale session for a deactivated account — sign out silently. */
       await window.sb.auth.signOut();
       _setSessionMirror(null);
+    }
+    /* A saved sign-in that is no longer live (signed out elsewhere, deactivated,
+       or blocked in Supabase Auth): start again from the login screen, the way
+       logout() does. The hub reloads only if this tab had already revealed it
+       and the memory is now cleared, so it cannot loop. A tool page goes to the
+       hub root, as auth-gate.js does for a visitor with no saved sign-in. A
+       live session whose profile lookup failed is left alone, as before. */
+    if (!(profile && profile.status === 'active')) {
+      let live = null;
+      try { live = (await window.sb.auth.getSession()).data.session; } catch (e) {}
+      if (!live) {
+        if (document.getElementById('mainPage')) {
+          if (shownFromMemory && sessionStorage.getItem('pp_auth') !== '1') location.reload();
+        } else {
+          window.location.replace('../');
+        }
+      }
     }
   }
 }
