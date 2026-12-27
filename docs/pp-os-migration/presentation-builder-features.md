@@ -50,6 +50,49 @@ same `"PP Lining Figures", "Playfair Display"` stack wherever Presentations sets
 them (National p22/p23/p27 once PUBLISH rewrites the National snapshot, whose adapter now emits `data.quarters`). The
 other chart slides read yearly snapshots and stay yearly for now. See `chart-quarters.md`.
 
+## Live stage (2026-12-27)
+
+Present mode becomes a live stage: slides build themselves, react to the pointer, answer a question from live data and
+hold drawn scenes. Everything is optional data on an overlay, so a deck that uses none of it is unchanged.
+
+**Files.** `shared/present-stage.js` (`window.PresStage`: entrances, hover and zoom, the Present-mode tools, pre-flight,
+the builder's Live panel) and `shared/present-scenes.js` (`window.PresScenes`: the drawn scenes). `tools/presentation.html`
+only calls them: after `renderOverlays`, in `buildOverlayEl` (new overlay type), both thumbnail builders, the token
+resolver, `renderSlide`, entering and leaving Present mode, the keydown handler and `presentBuildOrAdvance`.
+
+| Piece | Data | Behaviour |
+|---|---|---|
+| Entrance | `o.anim = { fx, step, delay, gap, rows, stagger, from }`; `fx` is fade, rise, left, right, pop, wipe, grow or sweep | Present mode only, plays by itself with no clicks. Same `step` = together, lower = earlier. A table with `rows: true` builds row by row. `sweep` turns a picture in round a circle (`from` = start angle). Off under reduced motion |
+| Hover spotlight | `o.fx.spot = '<name>'` | Pointing at one named element dims the other named elements |
+| Hover reveal | `o.fx.reveal = [ids]` on the trigger; `o.fx.hide` (+ `showStatic`) on each target | A target shows while its trigger is hovered; a click pins it. `showStatic` is the one drawn by default, in thumbnails and in a PDF |
+| Zoom | `o.fx.zoom = true` on a picture, or a picture's id on any other element | A click opens the picture large and scrollable; Esc, Enter or a click closes it |
+| Scene | overlay `type: 'scene'`, `kind`, `data`, `baseW`, `baseH` | Kinds: `hubSpoke` (one role, the people round it), `pillars`, `strategy` (buy, hold and sell on a timeline with a debt line and a 1 to N asset switch), `ausMap` (markets on a map of Australia), `ring` (one percentage). All words and numbers come from `data`; a scene has no data source of its own |
+| Date words | `{last_month}`, `{this_month}`, `{this_year}` in any text | Filled from the clock at render time, never stored |
+| Ask the deck | key `/` in Present mode | Type a market: its latest stored figures and price chart open over the slide. A slide that already shows one region's live charts can be switched to that market until the presenter goes back. Nothing is saved |
+| Time machine | key `T` | A year slider winds every dated chart on the slide back, and closing it puts the chart back |
+| Guess first | key `G` | Covers the chart's plot area; a click marks the room's guess with its value; Enter or `G` uncovers the answer |
+| Proof | key `P` | A chip on each chart, embed, live figure and scene saying whether it is live data or fixed with the deck |
+| Session notes | none (memory only) | On leaving Present mode: length, markets asked about, years wound back to, guesses. "Last session notes" in the Live panel copies them. Nothing is written to the database |
+| Pre-flight | Live panel → Pre-flight check | Whole deck: pictures with no file, unfilled live figures, dead slide links and reveal targets, stale month names, charts on fixed data, empty slides, and each live figure that reads differently from the last check on the same computer (kept in the browser's `localStorage`, key `pp-preflight:<deck id>`) |
+| Live panel | toolbar button "Live" (Edit mode) | Insert a scene, set entrance, step, spotlight, reveal and zoom on the selected element, edit a scene's content, animate a whole slide top to bottom |
+
+**Clock embed.** `EMBED_KINDS.clock` now inserts at 1180 x 560; the embed page itself is described in `property-clock.md`.
+
+**PDF, JPG and PowerPoint downloads.** A scene is drawn still and complete (the editable PowerPoint adds it as a
+picture). Hover-only elements follow `showStatic`.
+While `body.pres-exporting` is set scenes drop their shadows (the capture misplaces a shadow under a scaled parent) and
+Edit mode's dashed outlines are not drawn. Scene text is HTML, not SVG text, so the capture keeps the deck font. An
+inline SVG picture needs its own `width` and `height` or the capture crops it.
+
+**Not built, on purpose** (each needs a decision first, because the hub is closed to all but a few people and holds
+licensed data): a phone page for the audience, a public follow-up link, client holdings drawn on charts, a remote
+producer screen, and one what-if lever for a whole deck. No model call is involved anywhere.
+
+**pp-os.** None of this is in pp-os. A deck that uses it shows there as follows until it is ported: a scene is an empty
+box, entrances and hover effects do nothing (every element is simply shown, including all hover-reveal targets stacked),
+and the date words print as typed. Port order if wanted: date words and `anim` / `fx` (small, data only), then scenes
+(needs the planner to accept the new overlay type), then the Present-mode tools.
+
 ## Changelog
 
 - 2026-11-30 — `chart-quarters.js` loaded (quarter points inside yearly charts, seen on zoom).
@@ -94,3 +137,4 @@ other chart slides read yearly snapshots and stay yearly for now. See `chart-qua
   rendered by HEAD's builder and by this one: 32 of 32 captures identical. pp-os: OS Presentations needs the same two — the
   `clockView` regions applied to its live-clock image (and in its print page), and a `triangleRight` shape kind.
 - 2026-12-11 — Property picker (Insert an IR property) leaves out the Commercial and Unit Blocks examples. `_irFetchRows` drops any curated pick whose `_irGroupOf` is in `_IR_HIDDEN_GROUPS` (`['Commercial', 'Unit Blocks']`, kept in step with `HIDDEN_GROUPS` in ir-samples.html), and `_irGroupOf` now returns **Unit Blocks** for a property type containing "block". Reason: the commercial team asked for the current commercial and unit block examples to come out of circulation until new ones replace them; IR Samples already hid them, and the picker's rule is that a deck carries only the examples the samples show. A slide already inserted from one of them is untouched. Check: `scratch/presentation-ir-picker-hide-check.mjs`. Full entry in `ir-chain.md`. pp-os: OS Presentations needs the same filter.
+- 2026-12-27 — Live stage: entrances that play by themselves, hover spotlight and reveal, click-to-zoom pictures, drawn scenes (advisor hub, pillars, strategy timeline, Australia map, percentage ring), date words (`{last_month}`), the Present-mode tools (`/` Ask the deck, `T` Time machine, `G` Guess first, `P` Proof), session notes, a pre-flight check and the builder's Live panel. Two new shared files, `present-stage.js` and `present-scenes.js`; the builder only calls them. See "Live stage" above. Not in pp-os.

@@ -58,3 +58,9 @@ is `payload.hdr` (`title`, `subtitleL` for Houses, `subtitleR` for Units).
   `clock.setPdfLink` (full live clock, both dials only). Not ported: a download made in the HUB does not move the pp-os
   link, because the Worker's backfill leaves the hub's `clock` entry out on purpose. Carrying it across (have
   `clock.pdfLink` read that entry beside `clock_pdf_link` and answer the newer) is an open decision.
+- 2026-12-27: `?embed=1` is rebuilt for deck slides, with markets on and off. Optional `&view=houses|units|both` (default
+  both) and `&markets=<names or slugs, comma separated>` (the markets on at first; default all, `none` starts empty). It
+  shows the dials, HOUSES / UNITS, the colour key and one row of chips (All, None, Capitals, then every market) on white,
+  scaled to the iframe (design size 1180 x 560). A market that is off is filtered out in `computeLabelPositions`, so the
+  others keep their tool positions. Read only; nothing is saved. A mouse click on a chip gives the keyboard back to the
+  deck. The old embed showed the app bar and cut the dials off. Not in pp-os yet.
