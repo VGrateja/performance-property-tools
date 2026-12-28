@@ -93,6 +93,36 @@ box, entrances and hover effects do nothing (every element is simply shown, incl
 and the date words print as typed. Port order if wanted: date words and `anim` / `fx` (small, data only), then scenes
 (needs the planner to accept the new overlay type), then the Present-mode tools.
 
+## Compare markets chart and picture zoom (2026-12-28)
+
+**Compare markets chart.** A National house-price comparison chart (report pages `p3` and `p4`) can carry an opt-in
+`compare` field. With it the chart is drawn in the deck's own look, and whoever presents can change which markets are
+compared. A chart without the field is unchanged.
+
+- **Files.** `shared/present-compare.js` (`window.PresCompare`). `shared/present-stage.js` calls it from `specFor`,
+  `afterRender`, the key handler, leaving Present mode and the Live panel; `tools/presentation.html` loads it, adds
+  `priceHistory` to the api it hands over, and asks it for the thumbnail's spec.
+- **On the overlay.** `o.compare = { markets: [slug], slot: { slug: n }, data: { slug: { years, values } } }`. `o.source` and
+  `o.spec` are left alone, so the monthly chart refresh still works and deleting `compare` gives the report chart back.
+  `slot` pins each market's colour, so adding or removing one never repaints the others. `data` holds yearly house-price
+  history only for a market the National snapshot does not carry; it is read from that market's regional report snapshot
+  (`PPReportCache`) when the market is added, and brought up to date once per session.
+- **Look.** Montserrat, seven colours from the brand tone ramps (checked for colour-blind separation), each line named at
+  its end, chips above the plot as the legend, muted event markers, and the cash rate on its own strip under the prices
+  in place of a second axis. Seven markets at most.
+- **Use.** A chip's name shows or hides its line; its arrow opens the picker to replace or remove it; "+ Add market" adds
+  one. In Edit mode a change is saved with the deck (Undo works). In Present or view mode it lasts for the session and
+  "Back to the deck" restores the saved markets. Exports hide the controls and keep the chips as the legend. Time machine
+  and Guess first work on it.
+- **Live panel.** An eligible chart has a "Deck look, with markets you can change" switch.
+
+**Picture zoom.** A click-to-zoom picture now opens with a small toolbar: click or scroll to zoom in at the pointer (up to
+six times), drag to move, `+` `-` `0` and the arrow keys, Fit, and Esc or a click on the surround to close. How sharp it
+gets is limited by the stored picture.
+
+**pp-os.** Neither is in pp-os. There a chart with `compare` draws as the plain report chart (the field is ignored), and
+a zoomable picture does not open at all (the Live stage is not ported).
+
 ## Changelog
 
 - 2026-11-30 — `chart-quarters.js` loaded (quarter points inside yearly charts, seen on zoom).
@@ -138,3 +168,4 @@ and the date words print as typed. Port order if wanted: date words and `anim` /
   `clockView` regions applied to its live-clock image (and in its print page), and a `triangleRight` shape kind.
 - 2026-12-11 — Property picker (Insert an IR property) leaves out the Commercial and Unit Blocks examples. `_irFetchRows` drops any curated pick whose `_irGroupOf` is in `_IR_HIDDEN_GROUPS` (`['Commercial', 'Unit Blocks']`, kept in step with `HIDDEN_GROUPS` in ir-samples.html), and `_irGroupOf` now returns **Unit Blocks** for a property type containing "block". Reason: the commercial team asked for the current commercial and unit block examples to come out of circulation until new ones replace them; IR Samples already hid them, and the picker's rule is that a deck carries only the examples the samples show. A slide already inserted from one of them is untouched. Check: `scratch/presentation-ir-picker-hide-check.mjs`. Full entry in `ir-chain.md`. pp-os: OS Presentations needs the same filter.
 - 2026-12-27 — Live stage: entrances that play by themselves, hover spotlight and reveal, click-to-zoom pictures, drawn scenes (advisor hub, pillars, strategy timeline, Australia map, percentage ring), date words (`{last_month}`), the Present-mode tools (`/` Ask the deck, `T` Time machine, `G` Guess first, `P` Proof), session notes, a pre-flight check and the builder's Live panel. Two new shared files, `present-stage.js` and `present-scenes.js`; the builder only calls them. See "Live stage" above. Not in pp-os.
+- 2026-12-28 — Compare markets chart (`compare` on a National `p3` / `p4` chart: deck-look chart with market chips to add, replace, remove, show or hide; new `shared/present-compare.js`) and picture zoom (click, scroll, drag and keys in the opened picture). Not in pp-os yet.

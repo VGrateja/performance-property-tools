@@ -71,8 +71,12 @@
       'body.pres-edit-mode .ps-edit-hide{outline:1.5px dashed #00a0b4;outline-offset:2px}',
       '.pres-overlay-scene .ps-scene-host{position:absolute;left:0;top:0;transform-origin:0 0}',
       /* lightbox */
-      '.ps-lightbox{position:fixed;inset:0;z-index:100000;background:rgba(15,18,24,.9);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:36px 24px;cursor:zoom-out}',
-      '.ps-lightbox img{max-width:min(1500px,96vw);width:auto;height:auto;border-radius:8px;box-shadow:0 24px 70px rgba(0,0,0,.6);background:#fff}',
+      '.ps-lightbox{position:fixed;inset:0;z-index:100000;background:rgba(15,18,24,.9);display:flex;overflow:auto;padding:36px 24px 84px;cursor:zoom-out}',
+      '.ps-lightbox img{margin:auto;flex:0 0 auto;max-width:none;height:auto;border-radius:8px;box-shadow:0 24px 70px rgba(0,0,0,.6);background:#fff;cursor:zoom-in;user-select:none;-webkit-user-drag:none;touch-action:none}',
+      '.ps-lightbox img.max{cursor:grab}.ps-lightbox img.drag{cursor:grabbing}',
+      '.ps-lb-bar{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:100001;display:flex;align-items:center;gap:4px;padding:6px 8px;border-radius:13px;background:rgba(23,27,36,.95);border:1px solid rgba(0,160,180,.4);box-shadow:0 12px 34px rgba(0,0,0,.45);cursor:default;white-space:nowrap}',
+      '.ps-lb-bar button{font:700 15px Montserrat,Arial,sans-serif;color:#fff;background:transparent;border:0;border-radius:8px;min-width:34px;height:32px;padding:0 10px;cursor:pointer}.ps-lb-bar button:hover{background:#00a0b4}',
+      '.ps-lb-bar b{font-size:13px;font-weight:700;min-width:52px;text-align:center}.ps-lb-bar em{font-style:normal;font-size:11.5px;font-weight:500;color:rgba(255,255,255,.68);padding:0 8px 0 10px}',
       /* dock + panels: dark teal ground, teal accent, Montserrat (brand) */
       '.ps-ui{font-family:Montserrat,Arial,sans-serif;color:#fff;box-sizing:border-box}.ps-ui *{box-sizing:border-box}',
       '.ps-dock{position:fixed;left:50%;bottom:18px;transform:translate(-50%,14px);z-index:99990;display:none;gap:6px;padding:7px;border-radius:14px;background:rgba(23,27,36,.92);border:1px solid rgba(0,160,180,.4);box-shadow:0 12px 34px rgba(0,0,0,.45);opacity:0;transition:opacity .25s ease,transform .25s ease}',
@@ -146,6 +150,7 @@
     if (!api || !slot) return;
     css(); bindSlot(slot);
     arr = arr || [];
+    if (window.PresCompare) window.PresCompare.afterRender(slot, arr);   /* market chips on a compare chart */
     var edit = isEdit() && !document.body.classList.contains('pres-exporting');   /* a PDF made from Edit mode draws the slide as an audience sees it */
     /* static state: hidden reveal targets, cursors, spot marks */
     arr.forEach(function (o) {
@@ -241,14 +246,52 @@
       xe.classList.toggle('ps-hidden', !show);
     });
   }
-  var lightbox = null;
+  /* A picture opened large can be zoomed further (to 6x): click or scroll to
+     zoom at the pointer, drag to move, + / - / 0 on the keyboard, or the bar.
+     A click on the dark surround closes it. */
+  var lightbox = null, lb = null, LB_MAX = 6;
   function openLightbox(src) {
     closeLightbox();
-    lightbox = el('div', 'ps-lightbox'); var im = el('img'); im.src = src; im.alt = ''; lightbox.appendChild(im);
-    lightbox.addEventListener('click', closeLightbox);
+    lightbox = el('div', 'ps-lightbox'); var im = el('img'); im.alt = ''; im.draggable = false; lightbox.appendChild(im);
+    var bar = el('div', 'ps-lb-bar ps-ui', '<button type="button" data-z="out" title="Zoom out (-)">&minus;</button><b>100%</b><button type="button" data-z="in" title="Zoom in (+)">+</button><button type="button" data-z="fit" title="Back to fit (0)">Fit</button><em>Click or scroll to zoom, drag to move</em><button type="button" data-z="x" title="Close (Esc)">&times;</button>');
+    lightbox.appendChild(bar);
+    lb = { im: im, z: 1, base: 0, lab: $('b', bar), moved: false };
+    im.addEventListener('load', function () { if (!lb || lb.im !== im) return; lb.base = Math.max(120, Math.min(im.naturalWidth || 1500, 1500, window.innerWidth * 0.96 - 48)); lbZoom(1); });
+    im.src = src;
+    bar.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      var k = ev.target.dataset && ev.target.dataset.z; if (!k) return;
+      if (k === 'x') closeLightbox(); else if (k === 'fit') lbZoom(1); else lbZoom(lb.z * (k === 'in' ? 1.5 : 1 / 1.5));
+    });
+    lightbox.addEventListener('click', function (ev) {
+      if (ev.target !== im) { closeLightbox(); return; }
+      if (lb.moved) { lb.moved = false; return; }                     /* the end of a drag is not a click */
+      lbZoom(lb.z >= LB_MAX - 0.01 ? 1 : lb.z * 1.6, ev.clientX, ev.clientY);
+    });
+    lightbox.addEventListener('wheel', function (ev) { ev.preventDefault(); lbZoom(lb.z * (ev.deltaY < 0 ? 1.2 : 1 / 1.2), ev.clientX, ev.clientY); }, { passive: false });
+    var drag = null;
+    im.addEventListener('pointerdown', function (ev) { if (ev.button) return; drag = { x: ev.clientX, y: ev.clientY, l: lightbox.scrollLeft, t: lightbox.scrollTop }; lb.moved = false; try { im.setPointerCapture(ev.pointerId); } catch (_) {} });
+    im.addEventListener('pointermove', function (ev) {
+      if (!drag) return;
+      var dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
+      if (!lb.moved && Math.abs(dx) + Math.abs(dy) < 5) return;
+      lb.moved = true; im.classList.add('drag'); lightbox.scrollLeft = drag.l - dx; lightbox.scrollTop = drag.t - dy;
+    });
+    ['pointerup', 'pointercancel'].forEach(function (t) { im.addEventListener(t, function () { drag = null; im.classList.remove('drag'); }); });
     document.body.appendChild(lightbox);
   }
-  function closeLightbox() { if (lightbox) { lightbox.remove(); lightbox = null; } }
+  /* zoom to z, keeping the point under (cx, cy) where it is; no point given = the middle of the window */
+  function lbZoom(z, cx, cy) {
+    if (!lb || !lb.base) return;
+    var im = lb.im; z = Math.max(1, Math.min(LB_MAX, z));
+    if (cx == null) { cx = window.innerWidth / 2; cy = window.innerHeight / 2; }
+    var r = im.getBoundingClientRect(), fx = r.width ? Math.max(0, Math.min(1, (cx - r.left) / r.width)) : 0.5, fy = r.height ? Math.max(0, Math.min(1, (cy - r.top) / r.height)) : 0.5;
+    lb.z = z; im.style.width = Math.round(lb.base * z) + 'px';
+    var r2 = im.getBoundingClientRect();
+    lightbox.scrollLeft += (r2.left + fx * r2.width) - cx; lightbox.scrollTop += (r2.top + fy * r2.height) - cy;
+    lb.lab.textContent = Math.round(z * 100) + '%'; im.classList.toggle('max', z >= LB_MAX - 0.01);
+  }
+  function closeLightbox() { if (lightbox) { lightbox.remove(); lightbox = null; lb = null; } }
 
   /* ───────────── scenes ───────────── */
   function mountScene(box, o, opts) {
@@ -302,6 +345,7 @@
     else {
       closeAsk(); closeTm(true); clearGuess(); closeLightbox(); proofOn = false; pinned = null;
       var had = Object.keys(askOverride).length; askOverride = {}; dropChip();
+      if (window.PresCompare && window.PresCompare.reset()) had = 1;
       if (record) { lastRecord = recordText(record); record = null; }
       if (had) try { api.rerender(); } catch (_) {}
     }
@@ -312,7 +356,17 @@
   /* returns true when the key was used here */
   function key(ev) {
     if (!api) return false;
-    if (lightbox && (ev.key === 'Escape' || ev.key === 'Enter' || ev.key === ' ')) { closeLightbox(); ev.preventDefault(); return true; }
+    if (lightbox) {                                    /* an open picture takes every key: none may turn the page behind it */
+      var lk = ev.key;
+      if (lk === 'Escape' || lk === 'Enter' || lk === ' ') closeLightbox();
+      else if (lk === '+' || lk === '=') lbZoom(lb.z * 1.5);
+      else if (lk === '-' || lk === '_') lbZoom(lb.z / 1.5);
+      else if (lk === '0') lbZoom(1);
+      else if (/^Arrow/.test(lk)) lightbox.scrollBy((lk === 'ArrowLeft' ? -90 : lk === 'ArrowRight' ? 90 : 0), (lk === 'ArrowUp' ? -90 : lk === 'ArrowDown' ? 90 : 0));
+      else if (ev.ctrlKey || ev.metaKey || ev.altKey) return false;
+      ev.preventDefault(); return true;
+    }
+    if (window.PresCompare && window.PresCompare.key(ev)) return true;   /* the market picker is open */
     if (askEl) {
       if (ev.key === 'Escape') { closeAsk(); ev.preventDefault(); }
       return true;                                   /* typing in the ask box must not turn pages */
@@ -409,7 +463,7 @@
       visit(); api.rerender(); showChip('Showing ' + r.name, 'Back to the deck', function () { askOverride = {}; dropChip(); visit(); api.rerender(); });
     });
   }
-  function specFor(o) { var x = o && askOverride[o.id]; return x ? x.spec : null; }
+  function specFor(o) { var x = o && askOverride[o.id]; return x ? x.spec : (window.PresCompare ? window.PresCompare.specFor(o) : null); }
   var chipEl = null;
   function showChip(label, action, fn) {
     dropChip(); chipEl = el('div', 'ps-chip ps-ui', '<span>' + esc(label) + '</span>');
@@ -671,6 +725,7 @@
           var on = x.fx && x.fx.reveal && x.fx.reveal.indexOf(o.id) >= 0; return '<option value="' + esc(x.id) + '"' + (on ? ' selected' : '') + '>' + esc(label(x)) + '</option>'; }).join('') + '</select>';
       if (f.hide) hh += '<div class="row" style="margin-top:8px"><input type="checkbox" data-f="showStatic"' + (f.showStatic ? ' checked' : '') + '><span>Show this one by default (and in PDF)</span></div>';
       if (o.type === 'image') hh += '<div class="row" style="margin-top:8px"><input type="checkbox" data-f="zoom"' + (f.zoom ? ' checked' : '') + '><span>Click to open large</span></div>';
+      if (window.PresCompare && window.PresCompare.eligible(o)) hh += '<div class="row" style="margin-top:8px"><input type="checkbox" data-f="compare"' + (window.PresCompare.isOn(o) ? ' checked' : '') + '><span>Deck look, with markets you can change</span></div>';
       if (o.type === 'scene') hh += '<label>Scene content (words and numbers)</label><textarea data-f="data" rows="9" spellcheck="false" style="font:12px/1.45 Consolas,monospace">' + esc(JSON.stringify(o.data || {}, null, 1)) + '</textarea><button class="ps-btn" type="button" data-act="data" style="margin-top:6px">Apply content</button>';
     }
     hh += '<h4>This slide</h4><div class="grid"><button class="ps-btn" type="button" data-act="auto">Animate all, top to bottom</button><button class="ps-btn" type="button" data-act="clear">Clear entrances</button><button class="ps-btn" type="button" data-act="preview">Preview</button></div>' +
@@ -696,6 +751,7 @@
     else if (f === 'spot') { o.fx = o.fx || {}; if (v) o.fx.spot = String(v).trim(); else delete o.fx.spot; }
     else if (f === 'zoom') { o.fx = o.fx || {}; if (v) o.fx.zoom = true; else delete o.fx.zoom; }
     else if (f === 'showStatic') { o.fx = o.fx || {}; if (v) o.fx.showStatic = true; else delete o.fx.showStatic; }
+    else if (f === 'compare') { if (window.PresCompare) window.PresCompare.enable(o, !!v); }
     else if (f === 'by') {
       arr.forEach(function (x) { if (x && x.fx && x.fx.reveal) { x.fx.reveal = x.fx.reveal.filter(function (id) { return id !== o.id; }); if (!x.fx.reveal.length) delete x.fx.reveal; } });
       o.fx = o.fx || {};
@@ -730,7 +786,8 @@
   }
 
   window.PresStage = {
-    attach: function (a) { api = a; css(); },
+    attach: function (a) { api = a; css(); if (window.PresCompare) window.PresCompare.attach(a); },
+    quiet: function () { closeTm(); clearGuess(); },   /* a chart is about to be redrawn in place: close the tools that hold its old lines */
     visit: visit, beforeRender: beforeRender, afterRender: afterRender,
     mountScene: mountScene, dateTokens: dateTokens, specFor: specFor,
     present: present, key: key, advance: advance,
