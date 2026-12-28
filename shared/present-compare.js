@@ -18,9 +18,10 @@
    regional report snapshot through api.priceHistory(); the two sources hold
    the same series for the twelve they share (checked 2026-12-28).
 
-   Look: Montserrat, the brand palette in a colour-blind checked order, a
-   single price axis, and the RBA cash rate on its own strip underneath
-   (shared years, one hover line) instead of a second y-axis.
+   Look: Montserrat, the brand palette in a colour-blind checked order, and
+   the RBA cash rate on the same plot as a soft grey stepped band behind the
+   price lines. Its scale reads in % just inside the left edge, on the
+   price gridlines, so the band is never mistaken for another market.
 
    Edit mode saves a change with the deck. Present and view mode keep it for
    the session only. PresStage owns the hooks (specFor, afterRender, keys).
@@ -34,7 +35,7 @@
      white (adjacent pairs, all three colour-blind simulations); yellow's low
      contrast is covered by the name at the end of every line. */
   var PALETTE = ['#00A0B4', '#E08A00', '#AB36AB', '#5E9B46', '#233AE7', '#E72347', '#318DD8'];
-  var INK = '#171B24', MUTE = '#63666A', GRID = 'rgba(26,40,56,0.18)', FONT = 'Montserrat, Arial, sans-serif';
+  var INK = '#171B24', MUTE = '#63666A', RATE = 'rgba(23,27,36,0.5)', GRID = 'rgba(26,40,56,0.18)', FONT = 'Montserrat, Arial, sans-serif';
   /* same events, same words, as the National report chart */
   var EVENTS = [[1982, 'Severe Recession'], [1991, 'Major Recession'], [2001, 'Dot Com Crash'], [2008, 'GFC'], [2020, 'Covid-19']];
   /* market slug → the National snapshot's column prefix */
@@ -116,14 +117,13 @@
       if (raw != null && raw !== '' && isFinite(v) && +yr >= lo && +yr <= hi) { cashBy[+yr] = Math.round(v * 1e6) / 1e4; hasCash = true; }   /* fraction → % */
     });
     var top = 18 + (d.rows || 1) * 32 + 28;                 /* chips, then the event labels */
-    var stripH = 74, stripTop = H - 28 - stripH;
-    var grid = [{ left: 62, right: 118, top: top, bottom: hasCash ? (H - stripTop + 40) : 30 }];
+    var grid = [{ left: 62, right: 118, top: top, bottom: 30 }];
     var events = EVENTS.filter(function (e) { return e[0] >= lo && e[0] <= hi; });
     var lineOf = { color: 'rgba(23,27,36,0.34)', type: [3, 4], width: 1 };
     var xLab = { color: MUTE, fontFamily: FONT, fontSize: 12, fontWeight: 500, margin: 10, interval: function (i, v) { return (+v) % 5 === 0; } };
     var xBase = { type: 'category', data: years, boundaryGap: false, axisTick: { show: false }, splitLine: { show: false },
                   axisLine: { lineStyle: { color: 'rgba(23,27,36,0.22)' } }, axisPointer: { lineStyle: { color: 'rgba(23,27,36,0.45)', width: 1 }, label: { show: false } } };
-    var xAxis = [Object.assign({}, xBase, { gridIndex: 0, axisLabel: hasCash ? { show: false } : xLab })];
+    var xAxis = [Object.assign({}, xBase, { gridIndex: 0, axisLabel: xLab })];
     var yLab = { color: MUTE, fontFamily: FONT, fontSize: 12, fontWeight: 500 };
     var yAxis = [{ type: 'value', gridIndex: 0, min: 0, splitNumber: 5, axisLine: { show: false }, axisTick: { show: false },
                    axisLabel: Object.assign({ formatter: function (v) { return v === 0 ? '$0' : (v >= 1e6 ? '$' + (v / 1e6).toFixed(1) + 'm' : '$' + Math.round(v / 1e3) + 'k'); } }, yLab),
@@ -135,35 +135,39 @@
         lineStyle: { width: 2.6, color: m.color, cap: 'round', join: 'round' }, itemStyle: { color: m.color, borderColor: '#fff', borderWidth: 2 },
         emphasis: { focus: 'series', lineStyle: { width: 3.4 } }, blur: { lineStyle: { opacity: 0.2 } },
         endLabel: { show: true, formatter: '{a}', color: INK, fontFamily: FONT, fontSize: 11.5, fontWeight: 600, distance: 8 },
-        labelLayout: { moveOverlap: 'shiftY' },
-        markLine: i === 0 ? { silent: true, symbol: 'none', animation: false, lineStyle: lineOf,
-          label: { position: 'end', distance: 5, align: 'center', lineHeight: 12, formatter: function (p) { return '{y|' + p.name.slice(0, 4) + '}\n{n|' + p.name.slice(5) + '}'; },
-                   rich: { y: { color: MUTE, fontFamily: FONT, fontSize: 10, fontWeight: 700 }, n: { color: MUTE, fontFamily: FONT, fontSize: 9.5, fontWeight: 500 } } },
-          data: events.map(function (e) { return { name: e[0] + ' ' + e[1], xAxis: String(e[0]) }; }) } : undefined
+        labelLayout: { moveOverlap: 'shiftY' }
       };
     });
-    var graphic = [];
+    /* the event lines sit on a data-less series of their own, so they are there from the first build step and stay when any market is hidden */
+    series.push({ type: 'line', xAxisIndex: 0, yAxisIndex: 0, data: [], silent: true, z: 1,
+      markLine: { silent: true, symbol: 'none', animation: false, lineStyle: lineOf,
+        label: { position: 'end', distance: 5, align: 'center', lineHeight: 12, formatter: function (p) { return '{y|' + p.name.slice(0, 4) + '}\n{n|' + p.name.slice(5) + '}'; },
+                 rich: { y: { color: MUTE, fontFamily: FONT, fontSize: 10, fontWeight: 700 }, n: { color: MUTE, fontFamily: FONT, fontSize: 9.5, fontWeight: 500 } } },
+        data: events.map(function (e) { return { name: e[0] + ' ' + e[1], xAxis: String(e[0]) }; }) } });
     if (hasCash) {
-      grid.push({ left: 62, right: 118, top: stripTop, height: stripH });
-      xAxis.push(Object.assign({}, xBase, { gridIndex: 1, axisLabel: xLab }));
-      var peak = 0; Object.keys(cashBy).forEach(function (k) { peak = Math.max(peak, cashBy[k]); });
-      var cMax = Math.max(4, Math.ceil(peak / 4) * 4);
-      yAxis.push({ type: 'value', gridIndex: 1, min: 0, max: cMax, interval: cMax / 2, axisLine: { show: false }, axisTick: { show: false },
-                   axisLabel: Object.assign({ formatter: function (v) { return v + '%'; } }, yLab), splitLine: { lineStyle: { color: GRID, type: [2, 4] } } });
+      /* the cash rate rides behind the price lines on its own % scale, ticks on the price gridlines */
+      var cashYears = Object.keys(cashBy).map(Number).sort(function (a, b) { return a - b; }), first = cashYears[0], peak = 0;
+      cashYears.forEach(function (k) { peak = Math.max(peak, cashBy[k]); });
+      yAxis.push({ type: 'value', gridIndex: 0, position: 'left', min: 0, boundaryGap: [0, '15%'], alignTicks: true, axisLine: { show: false }, axisTick: { show: false }, splitLine: { show: false },
+                   axisLabel: { inside: true, margin: 6, verticalAlign: 'bottom', padding: [0, 0, 3, 0], showMaxLabel: false, color: MUTE, fontFamily: FONT, fontSize: 11, fontWeight: 500,
+                                formatter: function (v) { return v ? (Math.round(v * 100) / 100) + '%' : ''; } } });
       series.push({
-        name: CASH, type: 'line', xAxisIndex: 1, yAxisIndex: 1, data: years.map(function (yr) { var v = cashBy[+yr]; return v == null ? null : v; }),
+        name: CASH, type: 'line', xAxisIndex: 0, yAxisIndex: 1, z: 1, cursor: 'default', data: years.map(function (yr) { var v = cashBy[+yr]; return v == null ? null : v; }),
         showSymbol: false, symbol: 'circle', symbolSize: 7, step: 'middle',
-        lineStyle: { width: 2, color: INK }, itemStyle: { color: INK, borderColor: '#fff', borderWidth: 2 }, areaStyle: { color: 'rgba(23,27,36,0.07)' },
-        endLabel: { show: true, formatter: function (p) { return p.value == null ? '' : Number(p.value).toFixed(2) + '%'; }, color: INK, fontFamily: FONT, fontSize: 11.5, fontWeight: 600, distance: 8 },
-        markLine: { silent: true, symbol: 'none', animation: false, lineStyle: lineOf, label: { show: false }, data: events.map(function (e) { return { xAxis: String(e[0]) }; }) }
+        lineStyle: { width: 1.6, color: RATE }, itemStyle: { color: MUTE, borderColor: '#fff', borderWidth: 2 },
+        areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: 'rgba(23,27,36,0.13)' }, { offset: 1, color: 'rgba(23,27,36,0.02)' }] } },
+        endLabel: { show: true, formatter: function (p) { return p.value == null ? '' : Number(p.value).toFixed(2) + '%'; }, color: MUTE, fontFamily: FONT, fontSize: 11.5, fontWeight: 600, distance: 16 },
+        labelLayout: { moveOverlap: 'shiftY' },
+        /* its name sits at the start of the band, in the open space before 1990 (the tag follows the peak, which is the first year) */
+        markPoint: first - lo >= 5 ? { silent: true, animation: false, symbol: 'circle', symbolSize: 1, itemStyle: { color: 'transparent' },
+          label: { show: true, position: 'left', distance: 9, offset: [0, -9], formatter: CASH, color: MUTE, fontFamily: FONT, fontSize: 11, fontWeight: 700 },
+          data: [cashBy[first] >= peak ? { type: 'max' } : { coord: [String(first), cashBy[first]] }] } : undefined
       });
-      graphic.push({ type: 'text', left: 62, top: stripTop - 21, silent: true, style: { text: CASH, font: '700 11px ' + FONT, fill: MUTE } });
     }
     return {
       backgroundColor: 'transparent', animation: false, textStyle: { fontFamily: FONT, color: INK },
-      grid: grid, xAxis: xAxis, yAxis: yAxis, series: series, graphic: graphic,
-      legend: { show: false, data: series.map(function (s) { return s.name; }) },      /* hidden: the chips are the legend, and switch a line on or off through it */
-      axisPointer: { link: [{ xAxisIndex: 'all' }] },
+      grid: grid, xAxis: xAxis, yAxis: yAxis, series: series,
+      legend: { show: false, data: series.filter(function (s) { return s.name; }).map(function (s) { return s.name; }) },      /* hidden: the chips are the legend, and switch a line on or off through it */
       tooltip: {
         trigger: 'axis', confine: true, backgroundColor: '#fff', borderColor: 'rgba(23,27,36,0.12)', borderWidth: 1, padding: [10, 12],
         extraCssText: 'border-radius:10px;box-shadow:0 10px 30px rgba(23,27,36,.16);',
@@ -175,7 +179,7 @@
           var cr = arr.filter(function (p) { return p.seriesName === CASH && p.value != null; })[0];
           var out = '<div style="font-weight:700;font-size:13px">' + esc(arr[0].axisValue) + '</div>';
           mk.forEach(function (p) { out += row(p.color, p.seriesName, money(p.value)); });
-          if (cr) out += '<div style="border-top:1px solid rgba(23,27,36,0.12);margin-top:7px;padding-top:3px">' + row(INK, CASH, Number(cr.value).toFixed(2) + '%') + '</div>';
+          if (cr) out += '<div style="border-top:1px solid rgba(23,27,36,0.12);margin-top:7px;padding-top:3px">' + row(MUTE, CASH, Number(cr.value).toFixed(2) + '%') + '</div>';
           return out;
         }
       }

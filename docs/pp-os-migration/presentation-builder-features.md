@@ -108,8 +108,10 @@ compared. A chart without the field is unchanged.
   history only for a market the National snapshot does not carry; it is read from that market's regional report snapshot
   (`PPReportCache`) when the market is added, and brought up to date once per session.
 - **Look.** Montserrat, seven colours from the brand tone ramps (checked for colour-blind separation), each line named at
-  its end, chips above the plot as the legend, muted event markers, and the cash rate on its own strip under the prices
-  in place of a second axis. Seven markets at most.
+  its end, chips above the plot as the legend, muted event markers, and the cash rate on the same plot as a soft grey stepped band behind the price lines. The band
+  has its own % scale, read just inside the left edge on the price gridlines (ECharts `alignTicks`, with headroom so
+  the peak never touches the top), its name at the start of the band and its latest value at the end. The event
+  markers sit on a data-less series of their own, so they stay when any market is hidden. Seven markets at most.
 - **Use.** A chip's name shows or hides its line; its arrow opens the picker to replace or remove it; "+ Add market" adds
   one. In Edit mode a change is saved with the deck (Undo works). In Present or view mode it lasts for the session and
   "Back to the deck" restores the saved markets. Exports hide the controls and keep the chips as the legend. Time machine
@@ -169,3 +171,4 @@ a zoomable picture does not open at all (the Live stage is not ported).
 - 2026-12-11 — Property picker (Insert an IR property) leaves out the Commercial and Unit Blocks examples. `_irFetchRows` drops any curated pick whose `_irGroupOf` is in `_IR_HIDDEN_GROUPS` (`['Commercial', 'Unit Blocks']`, kept in step with `HIDDEN_GROUPS` in ir-samples.html), and `_irGroupOf` now returns **Unit Blocks** for a property type containing "block". Reason: the commercial team asked for the current commercial and unit block examples to come out of circulation until new ones replace them; IR Samples already hid them, and the picker's rule is that a deck carries only the examples the samples show. A slide already inserted from one of them is untouched. Check: `scratch/presentation-ir-picker-hide-check.mjs`. Full entry in `ir-chain.md`. pp-os: OS Presentations needs the same filter.
 - 2026-12-27 — Live stage: entrances that play by themselves, hover spotlight and reveal, click-to-zoom pictures, drawn scenes (advisor hub, pillars, strategy timeline, Australia map, percentage ring), date words (`{last_month}`), the Present-mode tools (`/` Ask the deck, `T` Time machine, `G` Guess first, `P` Proof), session notes, a pre-flight check and the builder's Live panel. Two new shared files, `present-stage.js` and `present-scenes.js`; the builder only calls them. See "Live stage" above. Not in pp-os.
 - 2026-12-28 — Compare markets chart (`compare` on a National `p3` / `p4` chart: deck-look chart with market chips to add, replace, remove, show or hide; new `shared/present-compare.js`) and picture zoom (click, scroll, drag and keys in the opened picture). Not in pp-os yet.
+- 2026-12-28 — Compare markets chart: the cash rate moved from its own strip onto the main plot (grey stepped band behind the price lines, own % scale on the price gridlines), and the event markers no longer disappear when the first market is hidden. `shared/present-compare.js` only; stored decks unchanged. Not in pp-os yet.
