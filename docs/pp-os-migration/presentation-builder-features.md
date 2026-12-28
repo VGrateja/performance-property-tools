@@ -125,6 +125,23 @@ gets is limited by the stored picture.
 **pp-os.** Neither is in pp-os. There a chart with `compare` draws as the plain report chart (the field is ignored), and
 a zoomable picture does not open at all (the Live stage is not ported).
 
+## Google Slides watch: change email (2026-12-28)
+
+The watch already puts a red dot on a deck whose linked Google Slides file changed, with the changed pages listed
+in the builder. A change is now emailed as well, so it is not missed when the hub is not open.
+
+- **When.** The scheduled watch run (`.github/workflows/gslides-watch.yml`, twice a day) sends one email per run
+  that recorded a change. A deck seen for the first time is baselined silently and sends nothing, the same as the dot.
+- **What it says.** Each changed Google deck by title, when the change was caught (Sydney time), the changed pages
+  (page number, added / edited / moved / removed, the page's own title; 30 at most per deck, then a count), and
+  links to the Google deck and to each hub deck the link hangs off.
+- **How.** `scripts/gslides-watch.mjs` builds and sends it through the same email service and sender as the
+  failure alerts (`RESEND_API_KEY`), to the same address unless the optional `RENDER_ALERT_EMAIL` secret
+  names another. The change is saved first; if the email is refused the run fails, so the failure alert fires.
+- **Test.** "Run workflow" with "Send a sample change email" ticked (or `--test-email --write`) sends one sample
+  with placeholder content and checks no deck. An offline end-to-end test is kept locally under `scratch/` (not in the repo).
+- **pp-os.** The OS has the watch and its red dot but no email; an OS port would send from its worker's watch job.
+
 ## Changelog
 
 - 2026-11-30 — `chart-quarters.js` loaded (quarter points inside yearly charts, seen on zoom).
@@ -172,3 +189,4 @@ a zoomable picture does not open at all (the Live stage is not ported).
 - 2026-12-27 — Live stage: entrances that play by themselves, hover spotlight and reveal, click-to-zoom pictures, drawn scenes (advisor hub, pillars, strategy timeline, Australia map, percentage ring), date words (`{last_month}`), the Present-mode tools (`/` Ask the deck, `T` Time machine, `G` Guess first, `P` Proof), session notes, a pre-flight check and the builder's Live panel. Two new shared files, `present-stage.js` and `present-scenes.js`; the builder only calls them. See "Live stage" above. Not in pp-os.
 - 2026-12-28 — Compare markets chart (`compare` on a National `p3` / `p4` chart: deck-look chart with market chips to add, replace, remove, show or hide; new `shared/present-compare.js`) and picture zoom (click, scroll, drag and keys in the opened picture). Not in pp-os yet.
 - 2026-12-28 — Compare markets chart: the cash rate moved from its own strip onto the main plot (grey stepped band behind the price lines, own % scale on the price gridlines), and the event markers no longer disappear when the first market is hidden. `shared/present-compare.js` only; stored decks unchanged. Not in pp-os yet.
+- 2026-12-28 — Google Slides watch: a recorded change is now emailed (deck, time, changed pages, links), from the scheduled watch run. `scripts/gslides-watch.mjs` + `.github/workflows/gslides-watch.yml`; no page or table changed. Not in pp-os yet.

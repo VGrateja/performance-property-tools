@@ -34,6 +34,14 @@
      node scripts/gslides-watch.mjs              # dry run — reports, writes nothing
      node scripts/gslides-watch.mjs --write      # apply
      node scripts/gslides-watch.mjs --write --file=<id>   # just one file
+     node scripts/gslides-watch.mjs --test-email          # print a sample change email (add --write to send it)
+
+   EMAIL — a run that records a change also emails it (one message per run):
+   the Google deck, when it was caught, the changed pages, and links to the
+   Google deck and the hub deck. Sent through the same service and sender as
+   the hub's failure alerts (RESEND_API_KEY). A first-seen deck is seeded
+   silently, so it sends nothing. A refused email fails the run AFTER the
+   change is recorded, so the failure alert says the email did not go out.
    ============================================================================= */
 import { createClient } from '@supabase/supabase-js';
 import { createHash } from 'node:crypto';
@@ -47,11 +55,12 @@ try {
 } catch {}
 
 const WRITE   = process.argv.includes('--write');
+const TEST    = process.argv.includes('--test-email');
 const ONLY    = (process.argv.find(a => a.startsWith('--file=')) || '').split('=')[1] || null;
 const SB_URL  = process.env.SUPABASE_URL || 'https://cannojsxduvlewimwoxa.supabase.co';
 const SB_KEY  = process.env.SUPABASE_SERVICE_ROLE_KEY;
-if (!SB_KEY) { console.error('Missing SUPABASE_SERVICE_ROLE_KEY'); process.exit(1); }
-const sb = createClient(SB_URL, SB_KEY, { auth: { persistSession: false } });
+if (!SB_KEY && !TEST) { console.error('Missing SUPABASE_SERVICE_ROLE_KEY'); process.exit(1); }
+const sb = TEST ? null : createClient(SB_URL, SB_KEY, { auth: { persistSession: false } });
 
 /* The Slides reader. This runs server-side (GitHub Actions), so unlike the
    browser it CAN hold the shared secret and call the Apps Script directly —
@@ -63,7 +72,7 @@ const sb = createClient(SB_URL, SB_KEY, { auth: { persistSession: false } });
    secrets; locally they come from .env (gitignored). */
 const EXEC   = process.env.SLIDES_IMPORT_URL || '';
 const SECRET = process.env.SLIDES_SHARED_SECRET || '';
-if (!EXEC) {
+if (!EXEC && !TEST) {
   console.error('Missing SLIDES_IMPORT_URL (repo secret in CI, .env locally) — cannot reach the Slides reader.');
   process.exit(1);
 }
@@ -129,7 +138,65 @@ function diffPages(prevHashes, prevOrder, nextHashes, nextOrder, titles) {
   return (structural.length && out.length - structural.length > 2) ? structural : out;
 }
 
+/* ── the change email: one message for everything a run found ── */
+const MAIL_FROM = 'Performance Property Alerts <alerts@performanceproperty.com.au>';
+const MAIL_TO   = process.env.ALERT_TO || 'vandolf@performanceproperty.com.au';
+const HUB_DECK  = 'https://tools.performanceproperty.com.au/tools/presentation.html?deck=';
+const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+function changeEmail(found, whenIso) {
+  const when = new Date(whenIso).toLocaleString('en-AU', { timeZone: 'Australia/Sydney', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }) + ' (Sydney time)';
+  const subject = found.length === 1 ? 'Google Slides changed: ' + (found[0].title || 'a linked deck') : 'Google Slides changed: ' + found.length + ' linked decks';
+  const MAX = 30, text = ['Caught ' + when, ''], html = [];
+  for (const f of found) {
+    const google = 'https://docs.google.com/presentation/d/' + encodeURIComponent(f.fileId) + '/edit';
+    const hubs = [...new Set(f.deckKeys || [])].map(k => HUB_DECK + encodeURIComponent(k));
+    const rows = f.changes.slice(0, MAX), more = f.changes.length - rows.length;
+    const line = c => 'Page ' + c.index + (c.kind === 'removed' ? ' (where it was)' : '') + ': ' + c.kind + (c.title ? ' - ' + c.title : '');
+    text.push((f.title || 'Untitled deck') + ' - ' + f.changes.length + ' page' + (f.changes.length === 1 ? '' : 's') + ' changed', ...rows.map(c => '  ' + line(c)));
+    if (more > 0) text.push('  and ' + more + ' more');
+    text.push('  Google deck: ' + google, ...hubs.map(h => '  Hub deck: ' + h), '');
+    html.push('<div style="border:1px solid #D9D9D6;border-radius:8px;padding:14px 16px;margin:0 0 14px">'
+      + '<div style="font-size:16px;font-weight:bold;color:#171B24">' + esc(f.title || 'Untitled deck') + '</div>'
+      + '<div style="color:#63666A;margin:2px 0 8px">' + f.changes.length + ' page' + (f.changes.length === 1 ? '' : 's') + ' changed</div>'
+      + '<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:14px;color:#171B24">'
+      + rows.map(c => '<tr><td style="padding:3px 14px 3px 0;white-space:nowrap;vertical-align:top">Page ' + c.index + (c.kind === 'removed' ? ' (where it was)' : '') + '</td>'
+          + '<td style="padding:3px 14px 3px 0;white-space:nowrap;vertical-align:top;color:#00A0B4;font-weight:bold">' + esc(c.kind) + '</td><td style="padding:3px 0;vertical-align:top">' + esc(c.title || '') + '</td></tr>').join('')
+      + '</table>' + (more > 0 ? '<div style="color:#63666A;margin-top:6px">and ' + more + ' more</div>' : '')
+      + '<div style="margin-top:10px"><a href="' + esc(google) + '" style="color:#00A0B4">Open the Google deck</a>'
+      + hubs.map(h => ' &nbsp;|&nbsp; <a href="' + esc(h) + '" style="color:#00A0B4">Open the hub deck</a>').join('') + '</div></div>');
+  }
+  text.push('The hub shows the same details under the red dot on the deck.');
+  return { subject, text: text.join('\n'),
+    html: '<div style="font-family:Arial,sans-serif;font-size:14px;color:#171B24;max-width:640px">'
+      + '<div style="font-size:18px;font-weight:bold;margin:0 0 4px">A linked Google Slides deck changed</div>'
+      + '<div style="color:#63666A;margin:0 0 14px">Caught ' + esc(when) + '</div>' + html.join('')
+      + '<div style="color:#63666A">The hub shows the same details under the red dot on the deck.</div></div>' };
+}
+async function sendEmail(mail, decks) {
+  if (!process.env.RESEND_API_KEY) { console.log('::warning::RESEND_API_KEY not set - change email skipped.'); return; }
+  let status = 'no answer';
+  try {
+    const res = await fetch('https://api.resend.com/emails', { method: 'POST',
+      headers: { Authorization: 'Bearer ' + process.env.RESEND_API_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: MAIL_FROM, to: MAIL_TO, subject: mail.subject, html: mail.html, text: mail.text }) });
+    if (res.ok) { console.log('Change email sent (' + decks + ' deck' + (decks === 1 ? '' : 's') + ').'); return; }
+    status = 'HTTP ' + res.status;
+  } catch (e) { status = String(e && e.message || e).slice(0, 120); }
+  console.log('::error::The email service refused the change email (' + status + '). The change is recorded and the red dot shows it in the hub.');
+  process.exitCode = 1;
+}
+/* --test-email: placeholder content only, checks no deck and touches no table */
+const SAMPLE = [{ fileId: 'SAMPLE_FILE_ID', title: 'Sample deck <test & check>', deckKeys: ['sample-deck'],
+  changes: [{ index: 3, kind: 'edited', title: 'Fees & pricing <sample>' }, { index: 7, kind: 'added', title: 'A new page' }, { index: 12, kind: 'removed', title: 'An old page' }] }];
+
 (async () => {
+  if (TEST) {
+    const mail = changeEmail(SAMPLE, new Date().toISOString());
+    console.log('TEST EMAIL - ' + mail.subject + '\n' + mail.text + '\n(html ' + mail.html.length + ' characters)');
+    if (WRITE) await sendEmail(mail, SAMPLE.length); else console.log('Not sent. Add --write to send it.');
+    return;
+  }
+  const found = [];
   const { data: links, error: le } = await sb.from('gslides_links').select('file_id,scope,deck_key,slide_key,page_id');
   if (le) { console.error('read gslides_links failed:', le.message); process.exit(1); }
   let fileIds = [...new Set((links || []).map(l => l.file_id))].filter(Boolean);
@@ -209,6 +276,7 @@ function diffPages(prevHashes, prevOrder, nextHashes, nextOrder, titles) {
     }
 
     changed++;
+    found.push({ fileId, title: meta.title || '', changes, deckKeys: (links || []).filter(l => l.file_id === fileId).map(l => l.deck_key).filter(Boolean) });
     console.log(tag + ' CHANGED — ' + changes.length + ' page(s): '
       + changes.slice(0, 6).map(c => '#' + c.index + ' ' + c.kind + (c.title ? ' "' + c.title.slice(0, 28) + '"' : '')).join(', ')
       + (changes.length > 6 ? ' …' : ''));
@@ -222,6 +290,10 @@ function diffPages(prevHashes, prevOrder, nextHashes, nextOrder, titles) {
   console.log('\n' + (WRITE ? 'Applied' : 'Would apply') + ': ' + checked + ' checked, ' + gated + ' unchanged, '
     + changed + ' changed, ' + seeded + ' seeded, ' + errored + ' errored.');
   if (!WRITE) console.log('Re-run with --write to persist.');
+  if (found.length) {
+    const mail = changeEmail(found, nowIso);
+    if (WRITE) await sendEmail(mail, found.length); else console.log('\nWould email:\n' + mail.subject + '\n' + mail.text);
+  }
   /* Errors are reported but never fail the run: a transient Apps Script blip is
      normal. A file erroring for DAYS is the real signal — visible as a stale
      last_checked_at + a persistent error_text in gslides_files. */
