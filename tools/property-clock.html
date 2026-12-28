@@ -591,8 +591,8 @@ input[type=color]{width:34px;height:26px;border:none;cursor:pointer;border-radiu
 
 /* ══ EMBED MODE ══ ?embed=1 [&view=houses|units|both] [&markets=a,b]
    For a slide in the Presentation tool: the clock artwork, the words
-   HOUSES / UNITS, the colour key, and one row of market chips. All
-   other chrome is hidden and nothing can be edited. The layout fills
+   HOUSES / UNITS, the colour key, a row of State and Type filters, and
+   the market chips. All other chrome is hidden and nothing can be edited. The layout fills
    the iframe (designed at 1180×560) and never scrolls. --eu is one
    design pixel, so text keeps its proportion at any iframe size. */
 body.embed-mode{ --eu:min(calc(100vw / 1180), calc(100vh / 560)); overflow:hidden; background:#fff !important; }
@@ -628,6 +628,11 @@ body.embed-mode .leg-dot{ width:calc(var(--eu) * 9); height:calc(var(--eu) * 9);
 #embed-chips{ flex:none; display:flex; flex-wrap:wrap; justify-content:center; gap:.4em .3em; padding:.5em .4em .6em; font-family:'Montserrat',sans-serif; line-height:1; }
 #embed-chips button{ padding:.42em .45em; border:1px solid #00A0B4; border-radius:999px; background:#e8ebef; color:#171B24; font:inherit; font-weight:700; white-space:nowrap; cursor:pointer; }
 #embed-chips button[aria-pressed="false"]{ border:1px dashed #aaa; background:#fff; color:#888; font-weight:500; text-decoration:line-through; }
+/* filters: one choice per group, same on/off look; not struck through, because
+   an unpressed state is not switched off while "All states" is on */
+body.embed-mode #embed-chips .embed-filters{ flex:0 0 100%; display:flex; justify-content:center; gap:1.8em; }
+body.embed-mode #embed-chips .embed-filters > div{ display:flex; gap:.3em; }
+body.embed-mode #embed-chips .embed-filters button{ text-decoration:none; }
 #embed-chips .embed-quick{ border-color:#171B24; background:#171B24; color:#fff; }
 #embed-chips button:focus-visible{ outline:2px solid #171B24; outline-offset:1px; }
 
@@ -3289,6 +3294,19 @@ function setView(mode,btn){
    puts it back. Labels are redrawn through renderLabels(), so each market
    keeps the position it has in the tool. Nothing here is saved. */
 const EMBED_CAPITALS = ['SYDNEY','MELBOURNE','BRISBANE','ADELAIDE','PERTH','HOBART','CANBERRA','DARWIN'];
+/* State of each market, for the State filter (the clock data has no state).
+   A market on a border is listed under both states. A market added to the clock
+   needs its name here, or it shows only under "All states". */
+const EMBED_STATES = {
+  NSW:['SYDNEY','ALBURY','ALBURY-WODONGA','CENTRAL COAST','COFFS HARBOUR','NEWCASTLE','ORANGE','PORT MACQUARIE','TAMWORTH','WAGGA WAGGA','WOLLONGONG'],
+  VIC:['MELBOURNE','ALBURY-WODONGA','BALLARAT','BENDIGO','GEELONG','MILDURA','WODONGA'],
+  QLD:['BRISBANE','BUNDABERG','CAIRNS','GLADSTONE','GOLD COAST','IPSWICH','MACKAY','ROCKHAMPTON','SUNSHINE COAST','TOOWOOMBA','TOWNSVILLE'],
+  WA:['PERTH','BUNBURY','MANDURAH','ROCKINGHAM'],
+  SA:['ADELAIDE'],
+  TAS:['HOBART','LAUNCESTON'],
+  NT:['DARWIN'],
+  ACT:['CANBERRA'],
+};
 function initEmbed(){
   const q=new URLSearchParams(location.search);
   const view=['houses','units'].includes(q.get('view'))?q.get('view'):'both';
@@ -3302,7 +3320,7 @@ function initEmbed(){
   const bar=document.createElement('div');
   bar.id='embed-chips';
   const chips=[];
-  const button=(text,onClick)=>{
+  const button=(text,onClick,parent=bar)=>{
     const b=document.createElement('button');
     b.type='button';b.textContent=text;
     b.addEventListener('click',e=>{
@@ -3311,11 +3329,29 @@ function initEmbed(){
          next arrow or Enter moves the slide and does not press this chip. */
       if(e.detail&&window.parent!==window){ b.blur(); window.parent.focus(); }
     });
-    bar.appendChild(b);
+    parent.appendChild(b);
     return b;
   };
   const only=keep=>names.forEach(n=>{ if(keep(n)) EMBED_OFF.delete(n); else EMBED_OFF.add(n); });
-  [['All',()=>true],['None',()=>false],['Capitals',isCap]].forEach(([t,keep])=>{ button(t,()=>only(keep)).className='embed-quick'; });
+  /* State and Type filters ('' = all). Pressing one shows exactly the markets
+     that match both; the chips can then be switched one by one. */
+  const pick={state:'',type:''};
+  const matches=n=>(!pick.state||EMBED_STATES[pick.state].includes(n))
+    &&(!pick.type||shown.some(p=>p.r.name===n&&p.r.type===pick.type));
+  const filters=[];
+  const filterRow=document.createElement('div');
+  filterRow.className='embed-filters';
+  bar.appendChild(filterRow);
+  const states=Object.keys(EMBED_STATES).filter(s=>names.some(n=>EMBED_STATES[s].includes(n)));
+  [['state','State',[['','All states'],...states.map(s=>[s,s])]],
+   ['type','Type',[['','All types'],['smooth','Smooth'],['workforce','Workforce']]]].forEach(([key,name,options])=>{
+    const group=document.createElement('div');
+    group.setAttribute('role','group');group.setAttribute('aria-label',name);
+    filterRow.appendChild(group);
+    options.forEach(([v,text])=>filters.push([key,v,button(text,()=>{ pick[key]=v; only(matches); },group)]));
+  });
+  const reset=()=>{ pick.state='';pick.type=''; };
+  [['All',()=>{ reset();only(()=>true); }],['None',()=>only(()=>false)],['Capitals',()=>{ reset();only(isCap); }]].forEach(([t,onClick])=>{ button(t,onClick).className='embed-quick'; });
   names.forEach(n=>{
     const label=n.toLowerCase().replace(/(^|[\s-])\w/g,c=>c.toUpperCase());
     chips.push([n,button(label,()=>{ if(!EMBED_OFF.delete(n)) EMBED_OFF.add(n); })]);
@@ -3331,17 +3367,22 @@ function initEmbed(){
     svg.append(...svg.querySelectorAll('.custom-texts-group,.overlay-images-group'));
     setView(view);
     chips.forEach(([n,b])=>b.setAttribute('aria-pressed',String(!EMBED_OFF.has(n))));
+    filters.forEach(([key,v,b])=>b.setAttribute('aria-pressed',String(pick[key]===v)));
   }
-  /* Largest chip text that keeps the row to two lines. */
+  /* Largest chip text that keeps the market chips to two lines under the filter
+     row. Measured with every button pressed (the bold, widest look), so no later
+     press can push a chip onto another line; draw() then puts the real state back. */
   function fit(){
+    [...chips,...filters].forEach(c=>c[c.length-1].setAttribute('aria-pressed','true'));
     const u=Math.min(innerWidth/1180,innerHeight/560);
     for(let px=12;px>=6;px-=0.25){
       bar.style.fontSize=(px*u)+'px';
-      if(new Set([...bar.children].map(b=>b.offsetTop)).size<=2) break;
+      if(new Set([...bar.children].map(b=>b.offsetTop)).size<=3) break;
     }
     document.body.style.setProperty('--embed-bar-h',bar.offsetHeight+'px');
+    draw();
   }
-  draw();fit();
+  fit();
   window.addEventListener('resize',fit);
   document.fonts.ready.then(fit);
 }

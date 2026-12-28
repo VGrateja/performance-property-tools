@@ -46,6 +46,17 @@ is `payload.hdr` (`title`, `subtitleL` for Houses, `subtitleR` for Units).
   `apps/performance-os/api/src/clock/router.ts`, stored apart from the versioned `clock_document`, with the same
   hard-coded fallback. Read the hub row above once to carry the current URL across.
 
+## State and Type filters in the slide embed (2026-12-28)
+
+- **What.** With `?embed=1` the chip bar has a first row with two single-choice filters: State (All states, then each state
+  that has a market on the clock) and Type (All types, Smooth, Workforce). They combine, so QLD + Workforce shows only
+  Queensland workforce markets. Pressing one sets `EMBED_OFF` to every market outside the combination; the market chips then
+  still switch one by one, and the filter stays pressed. "All" and "Capitals" put both filters back to All; "None" hides every
+  market and leaves the filters as they are. Nothing is saved, and the normal page has no filters.
+- **State of a market.** The clock data has no state, so `EMBED_STATES` in the page lists the market names per state.
+  ALBURY-WODONGA is under both NSW and VIC. A market added to the clock needs its name there, or it shows only under
+  "All states". Type comes from each row's own `type`; a market whose rows disagree matches both.
+
 ## Changelog
 
 - 2026-10-13: Saskia's saves stamp the edition with the save month; the edition badge is redesigned, enlarged and no longer editable.
@@ -64,3 +75,5 @@ is `payload.hdr` (`title`, `subtitleL` for Houses, `subtitleR` for Units).
   scaled to the iframe (design size 1180 x 560). A market that is off is filtered out in `computeLabelPositions`, so the
   others keep their tool positions. Read only; nothing is saved. A mouse click on a chip gives the keyboard back to the
   deck. The old embed showed the app bar and cut the dials off. Not in pp-os yet.
+- 2026-12-28: the slide embed (`?embed=1`) has State and Type filters on their own row above the market chips. The chip size is
+  now measured with every chip on, so the bar keeps its height when chips are switched. Not in pp-os yet.
