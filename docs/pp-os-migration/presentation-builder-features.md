@@ -142,6 +142,29 @@ in the builder. A change is now emailed as well, so it is not missed when the hu
   with placeholder content and checks no deck. An offline end-to-end test is kept locally under `scratch/` (not in the repo).
 - **pp-os.** The OS has the watch and its red dot but no email; an OS port would send from its worker's watch job.
 
+## Thumbnail rail: drawn when shown (2026-12-28)
+
+Opening a deck froze slower laptops for seconds. Measured on a browser slowed four times, the cause was the
+thumbnail rail: every slide was drawn a second time for its thumbnail as soon as the deck opened, chart slides
+as full live charts, and the same work repeated on every rail rebuild (add, delete, reorder, theme, leaving
+Present, the cloud load finishing).
+
+- **What changed.** A thumbnail is drawn when it comes near the visible part of the rail (`IntersectionObserver`
+  on the rail, 320px margin); the others wait and draw as the rail scrolls or the active slide moves. A waiting
+  thumbnail skips single-thumbnail refreshes and draws the current content when shown. Nothing is drawn while the
+  rail is hidden in Present mode. A browser without `IntersectionObserver` draws everything up front as before.
+- **Chart thumbnails.** A thumbnail's chart is built when the page is idle (`requestIdleCallback`, 2s at most)
+  so it does not land in a slide change, and is not built once the rail is hidden.
+- **Leak fixed.** A rail rebuild now frees the outgoing rail's chart instances first. Before, each rebuild left
+  them alive, so memory grew through an editing session.
+- **Measured** (56-slide deck, four-times-slowed browser): frozen time on opening a deck 4.2s to 0.8s, longest
+  single freeze 1.5s to 0.25s, first slide shown 3.3s to 1.4s, page elements 7,400 to 4,100. Entering Present no
+  longer freezes. Stepping through slides was already quick and is unchanged or slightly better.
+- **Not changed.** Opening the tool to the deck list: it still loads every visible deck in full and draws the
+  list twice (saved copy, then cloud copy). That path sets the save signatures, so it was left alone.
+- **No setting.** It is automatic; there is no switch and no stored-deck change. `tools/presentation.html` only.
+- **pp-os.** The OS builder is separate code; whether it has the same cost has not been measured.
+
 ## Changelog
 
 - 2026-11-30 — `chart-quarters.js` loaded (quarter points inside yearly charts, seen on zoom).
@@ -190,3 +213,4 @@ in the builder. A change is now emailed as well, so it is not missed when the hu
 - 2026-12-28 — Compare markets chart (`compare` on a National `p3` / `p4` chart: deck-look chart with market chips to add, replace, remove, show or hide; new `shared/present-compare.js`) and picture zoom (click, scroll, drag and keys in the opened picture). Not in pp-os yet.
 - 2026-12-28 — Compare markets chart: the cash rate moved from its own strip onto the main plot (grey stepped band behind the price lines, own % scale on the price gridlines), and the event markers no longer disappear when the first market is hidden. `shared/present-compare.js` only; stored decks unchanged. Not in pp-os yet.
 - 2026-12-28 — Google Slides watch: a recorded change is now emailed (deck, time, changed pages, links), from the scheduled watch run. `scripts/gslides-watch.mjs` + `.github/workflows/gslides-watch.yml`; no page or table changed. Not in pp-os yet.
+- 2026-12-28 — Thumbnail rail: thumbnails are drawn when they come near the visible part of the rail, their charts when the page is idle, and a rail rebuild frees its old chart instances. Opening a large deck freezes far less on a slow laptop. `tools/presentation.html` only; nothing stored changed. Not in pp-os yet.

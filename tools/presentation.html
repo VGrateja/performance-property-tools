@@ -7274,10 +7274,14 @@ function _thumbChartHost(o) {
   cont.style.cssText =
     'position:absolute;top:0;left:0;width:' + baseW + 'px;height:' + baseH + 'px;' +
     'transform-origin:top left;transform:scale(' + (o.w / baseW) + ');pointer-events:none;';
-  /* Defer to next frame: PresentChart.create → echarts.init needs the host
-     connected, and buildThumbOverlayEl runs before the el is appended. */
-  requestAnimationFrame(() => {
+  /* Deferred: PresentChart.create → echarts.init needs the host connected, and
+     buildThumbOverlayEl runs before the el is appended. Built when the page is
+     idle (2s at most), because a full chart is the one costly thing in a
+     thumbnail and must not land in the middle of a slide change. */
+  (window.requestIdleCallback ? (fn => requestIdleCallback(fn, { timeout: 2000 })) : requestAnimationFrame)(() => {
     if (!cont.isConnected || !window.PresentChart || !o.spec) return;
+    /* the rail is hidden in Present mode and its charts were freed on the way in */
+    if (document.body.classList.contains('pres-fullscreen') && cont.closest('#pres-thumbs')) return;
     let _spec = o.spec;
     if (o.spec.type === 'bigNumber') _spec = Object.assign({}, o.spec, { subtitle: '' }, o.bigStyle || {});
     else if (o.spec.type === 'statList') _spec = Object.assign({}, o.spec, o.bigStyle || {});
@@ -7433,6 +7437,7 @@ function buildThumbOverlayEl(o, page) {
    thumb update on overlay change). */
 function _renderThumbCanvas(canvas, idx) {
   if (!_activeDeck || !canvas) return;
+  canvas._thumbPending = false;
   _disposeThumbCharts(canvas);   // tear down prior chart instances before wiping
   canvas.innerHTML = '';
   const entry = _activeDeck.slides[idx];
@@ -7454,7 +7459,29 @@ function _renderThumbCanvas(canvas, idx) {
 function refreshThumb(idx) {
   if (!thumbsRail) return;
   const canvas = thumbsRail.querySelector('.pres-thumb[data-idx="' + idx + '"] .pres-thumb-canvas');
-  if (canvas) _renderThumbCanvas(canvas, idx);
+  /* one still waiting to be drawn picks up the current content when it is shown */
+  if (canvas && !canvas._thumbPending) _renderThumbCanvas(canvas, idx);
+}
+
+/* Thumbnails are drawn when they come near the visible part of the rail, not
+   all at once. Drawing every slide of a 50+ slide deck a second time (charts
+   included) was most of the cost of opening a deck, and of every rail rebuild
+   after it, on a weak laptop. A canvas waiting its turn carries _thumbPending.
+   Nothing is drawn while the rail is hidden in Present mode; leaving Present
+   rebuilds the rail. */
+let _thumbIO = null;
+function _thumbObserver() {
+  if (_thumbIO || !('IntersectionObserver' in window)) return _thumbIO;
+  _thumbIO = new IntersectionObserver(entries => {
+    if (document.body.classList.contains('pres-fullscreen')) return;
+    entries.forEach(en => {
+      if (!en.isIntersecting) return;
+      _thumbIO.unobserve(en.target);
+      const canvas = en.target.querySelector('.pres-thumb-canvas');
+      if (canvas && canvas._thumbPending) _renderThumbCanvas(canvas, Number(en.target.dataset.idx));
+    });
+  }, { root: thumbsRail, rootMargin: '320px 0px' });
+  return _thumbIO;
 }
 
 /* Coalesce rapid saveOverlays calls (e.g. every pointermove during
@@ -7475,6 +7502,9 @@ function _scheduleThumbRefresh(idx) {
 }
 
 function buildThumbnails() {
+  const thumbIO = _thumbObserver();
+  if (thumbIO) thumbIO.disconnect();
+  _disposeThumbCharts(thumbsRail);   /* the outgoing rail's chart instances, or they are never freed */
   thumbsRail.innerHTML = '';
   if (!_activeDeck) return;
   _activeDeck.slides.forEach((entry, i) => {
@@ -7492,7 +7522,8 @@ function buildThumbnails() {
        the mini canvas. _renderThumbCanvas does it all so the
        thumbnail tracks every edit. */
     const canvas = btn.querySelector('.pres-thumb-canvas');
-    _renderThumbCanvas(canvas, i);
+    if (thumbIO) canvas._thumbPending = true;   /* drawn when it comes near the visible part of the rail */
+    else _renderThumbCanvas(canvas, i);
     /* Click on a thumb — modifier keys drive multi-select for the
        copy/paste flow:
          · plain click       → navigate (clear any prior selection)
@@ -7581,6 +7612,7 @@ function buildThumbnails() {
     });
     btn.addEventListener('dragend', () => btn.classList.remove('thumb-dragging'));
     thumbsRail.appendChild(btn);
+    if (thumbIO) thumbIO.observe(btn);
   });
 
   /* "+ Slide" tile at the end — adds a new blank slide at the
