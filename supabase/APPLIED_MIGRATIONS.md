@@ -162,3 +162,6 @@ one at a time, so the database's own migration table knows only a few of them. T
 | 140_valuation_engine_progress.sql | applied | 2026-12-15 | verified live 2026-12-19: valuation_jobs.progress exists |
 | 141_drop_unused_tables.sql | applied | 2026-12-29 | verified live 2026-12-29: os_announcements, os_events, runway_snapshots and rdp_civ are gone (104 public tables), no policy left behind |
 | 142_delete_empty_groups.sql | applied | 2026-12-29 | verified live 2026-12-29: 7 groups left (5 empty ones gone), 62 profiles kept, the 5 members became unassigned |
+| 143_remove_arena_tool_keys.sql | applied | 2026-12-29 | verified live 2026-12-29: no Arena key in any group row (baseline 18 -> 12 tools, admins 36 -> 32), order kept, the other five rows unchanged |
+| 144_drop_arena_tables.sql | applied | 2026-12-29 | verified live 2026-12-29: 73 public tables (was 104), 7 views (was 18), 34 functions (was 140, the same 34 non-game names); only arena_chess_matches (3 rows) and arena_typing_scores (31 rows) remain, held on purpose |
+| 145_drop_last_arena_tables.sql | applied | 2026-12-29 | verified live 2026-12-29: no arena_*, scrabble or skribbl table, view or sequence left; 71 public tables, 34 functions unchanged |

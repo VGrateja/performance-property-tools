@@ -54,14 +54,18 @@ were taken out.
 - Migration 142 deleted the five staff groups that had no tool ticked (`leads`, `au_staff`, `trust_team`, `finance_team`,
   `it_team`). Their five members became unassigned; nobody lost anything, since those groups granted nothing. Seven
   groups remain. The four other inactive groups carry a tool list and stay, for when one of those people is let back in.
+- Migration 143 took the six Arena keys out of `hub_groups.tools` (the company baseline row and the admins row). Every other
+  key kept its place.
+- Migration 144 dropped the Arena's own database objects: 31 tables (every `arena_*` table but two, plus `scrabble_words`
+  and `skribbl_words`), the 11 ranking and points views, and the 106 game functions. Nothing outside the games depended
+  on any of them, so the drop used no `cascade`. A local backup of every row and every definition was taken first.
+- Migration 145 dropped the last two, `arena_chess_matches` and `arena_typing_scores`. Migration 144 had held them back
+  because the Performance OS had not been given that history (three chess matches, 31 typing runs); the owner decided it
+  is not carried over, since the OS has its own, newer game data. No Arena object is left in the hub database. The OS copy
+  job's on-demand game datasets (`--only=arena-...`) therefore have nothing to read here any more.
 
-**Still to do in the database (a later migration, on the owner's word)**
+**Left as it is**
 
-- Take the Arena keys (`arena`, `arena-typing`, `arena-chess`, `arena-scrabble`, `arena-skribbl`, `arena-sudoku`) out of
-  `hub_groups.tools`. Until then they do nothing: no code looks up a key that is not in the registry. Saving a group in the
-  Groups panel leaves them in place.
-- The `arena_*` tables, their functions and the scrabble word table are still there, unused by the hub. Check that nothing
-  else reads them before dropping them.
 - Saved desktop shortcuts to a game stay in `desktop_pins`; the desktop skips a shortcut whose tool no longer exists. An old
   `#arena` bookmark opens the plain hub.
 
