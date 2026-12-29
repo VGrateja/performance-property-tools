@@ -12,6 +12,52 @@ sorted once, right after `APPS` is defined and before anything renders, so card 
 fly-out use the same order. New Vault tools need no placement: they sort into place. Pins are unaffected (they resolve by
 section and name).
 
+## Two access levels: Dev and Admins (2026-12-29)
+
+**1. What it is.** Only two kinds of people sign in to the hub now: the owner (Dev) and the data team (Admins). The access
+screens are cut down to match. The owner's view-as menu offers Dev and Admin. The Groups panel lists Dev (every tool,
+fixed) and Admins (one tick list).
+
+**2. Why.** After the 2026-12-23 lock, seven group rows and a view-as entry per group describe people who can no longer open
+the hub. The simpler option was to hide the extra rows in the panel and leave the rules alone. It lost for two reasons: the
+Admins list would keep twelve "baseline" ticks that can only be changed on a row the panel no longer shows, and "View as:
+Admin" would keep showing every tool instead of what the Admins see.
+
+**3. Data.**
+
+- Reads: `hub_groups` (the `admins` and `company_baseline` rows), `profiles`, `tool_roles`. Unchanged.
+- Writes: `hub_groups.tools` on the `admins` row, from the panel (dev only, the existing policy). The panel stops calling
+  `set_user_team`.
+- Database change: `146_two_access_levels.sql`. It copies the baseline's ticks into the Admins row (two keys the Admins see
+  today only through the baseline) and deletes the five group rows that nobody who can sign in belongs to. The
+  `company_baseline` row stays: it is what a Staff-tier account sees, and the PDF renderer and the test accounts are Staff
+  tier.
+
+**4. Access.**
+
+- Dev: every tool, as before.
+- Admin tier: exactly the ticks on the `admins` row, whatever `profiles.team` holds. No baseline is added on top, so every
+  tick is the owner's to change. If the row cannot be read, an Admin sees everything (fails open, as before).
+- Staff tier: the baseline, as before. It is not listed in the panel.
+- View-as: Dev or Admin only. "Admin" previews the Admins row; it used to show every tool.
+- Edit rights do not change (`is_writer()`, `tool_roles`).
+
+**5. The check.** `node scratch/two-levels/check.mjs` drives the home page against a stand-in database as each tier. It fails
+in ten places on the code before this change. Then `npm run check`, `npm run smoke` and the signed-in staging check.
+
+**6. What the OS port must copy.** Nothing: the Performance OS has its own roster and permissions. Traps found while
+building:
+
+- The baseline row cannot simply go. The PDF renderer is Staff tier and opens the deck builder, which the baseline grants.
+- Migration 146 has to be applied before the page change goes live, or the Admins lose the two tools they only had through
+  the baseline.
+- The panel counts people by tier now (it cannot see which accounts are blocked), so an "Admins" count is the number of
+  admin-tier profiles.
+- Left in place on purpose: `profiles.team`, `set_user_team` and `getViewAsTeam()` (the deck builder still reads it).
+  Nothing sets a group any more.
+
+**7. Changelog** is at the foot of this note.
+
 ## Hub slimmed for the data team (2026-12-29)
 
 The hub is now used by the data team only (see the 2026-12-23 section below), so three things built for company-wide use
@@ -109,3 +155,6 @@ OS port: nothing to copy. This is hub-only.
   unless the device has the team link; all other accounts are blocked in Supabase Auth.
 - 2026-12-29: hub slimmed for the data team: the Arena, self sign-up with its approval screens, and the client/guest screens
   are gone; accounts that are not active, or are client/guest, are refused at sign-in; the dock is sized for 12 tiles.
+- 2026-12-29: two access levels. View-as offers Dev and Admin only; the Groups panel lists Dev and Admins only; an admin sees
+  exactly the Admins ticks; the People tab has no group picker; migration 146 folded the baseline ticks into the Admins row
+  and deleted the five other groups.

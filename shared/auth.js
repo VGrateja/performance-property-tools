@@ -122,18 +122,18 @@ window.isViewOnly     = isViewOnly;
 
 /* ═══ GROUP (team) TOOL VISIBILITY — resolver for migration 081 ═══
    Visibility-only axis on top of tiers: `hub_groups` rows hold tool-key
-   arrays (shared/tool-registry.js); a staff member sees
+   arrays (shared/tool-registry.js). dev sees everything; an admin sees the
+   ticks on the 'admins' row; any other tier sees
    union(company_baseline, their group). Rights are untouched.
    State shape: { mode:'all'|'external'|'set', keys:Set, team, fallback }.
-   'all' = dev/admin · 'external' = no answer yet, or no registry on the page
-   (legacy gating) · 'set' = leads/company. Missing state = not resolved yet → helpers in
+   'all' = dev · 'external' = no answer yet, or no registry on the page
+   (legacy gating) · 'set' = admin/company. Missing state = not resolved yet → helpers in
    tool-registry.js fail open to the legacy tier gates.
    Resolution is NON-BLOCKING (fired after profile hydrate); results are
    cached in sessionStorage 'pp_allowed_tools_v1' so revisits + tool pages
    read it synchronously. */
 let _ppAllowed = null;
 let _ppAllowedPromise = null;
-window._ppHubGroupsCache = window._ppHubGroupsCache || null;   /* rows for the switcher + Groups panel */
 
 function getViewAsTeam() { return isDev() ? (sessionStorage.getItem('pp_view_team') || '') : ''; }
 window.getViewAsTeam = getViewAsTeam;
@@ -177,28 +177,20 @@ window.ppResolveAllowedTools = function (force) {
     const lvl = getViewAsLevel();
     const REG = window.PP_TOOL_REGISTRY;
     let team = getViewAsTeam() || sessionStorage.getItem('pp_user_team') || '';
-    /* dev = Van: always everything. Everyone else is ASSIGNABLE to any group
-       (Van 2026-07-19), including the 'admins' and 'leads' group rows. Safe
-       defaults while unassigned: admin → sees everything; tier='leads' →
-       auto-applies the 'leads' row (today's reach). */
+    /* Two access levels (2026-12-29). dev: always everything. admin: exactly
+       the ticks on the 'admins' row, whatever profiles.team holds, so the
+       owner's "View as: Admin" shows what the Admins see. Any other tier (the
+       service accounts) keeps the company baseline plus its group row. */
     if (lvl === 'leads' && !team) team = 'leads';
-    if (lvl === 'dev' || (lvl === 'admin' && !team)) {
-      /* the Group Switcher needs the group names even though dev/admin skip
-         resolution — backfill the cache non-blocking, then re-render it */
-      if (isDev() && !window._ppHubGroupsCache && window.sb) {
-        window.sb.from('hub_groups').select('key,name,tools,sort').order('sort')
-          .then(({ data }) => { if (data && data.length) { window._ppHubGroupsCache = data; try { initTierSwitcher(); } catch (e) {} } })
-          .catch(() => {});
-      }
-      const st = { mode: 'all', keys: new Set() }; _ppSetAllowed(st); return st;
-    }
+    if (lvl === 'admin') team = 'admins';
+    if (lvl === 'dev') { const st = { mode: 'all', keys: new Set() }; _ppSetAllowed(st); return st; }
     if (!REG) { const st = { mode: 'external', keys: new Set() }; _ppSetAllowed(st); return st; }   /* no registry on this page → legacy gates */
     try {
       const { data, error } = await window.sb.from('hub_groups').select('key,name,tools,sort').order('sort');
       if (error || !data || !data.length) throw (error || new Error('empty'));
-      window._ppHubGroupsCache = data;
       const by = {}; data.forEach(r => { by[r.key] = r; });
-      const keys = new Set(((by.company_baseline || {}).tools) || []);
+      if (lvl === 'admin' && !by.admins) throw new Error('no admins row');   /* nothing to read → the catch below: an admin sees everything */
+      const keys = new Set(lvl === 'admin' ? [] : (((by.company_baseline || {}).tools) || []));
       if (team && by[team]) (by[team].tools || []).forEach(k => keys.add(k));
       /* real team's display name for the identity chip (identity, not view-as) */
       const realTeam = sessionStorage.getItem('pp_user_team') || '';
@@ -208,7 +200,7 @@ window.ppResolveAllowedTools = function (force) {
       return st;
     } catch (e) {
       /* hub_groups missing (081 not applied) or offline → today's UI exactly.
-         A grouped ADMIN fails open to see-all (their pre-081 behavior). */
+         An ADMIN fails open to see-all (their pre-081 behavior). */
       if (lvl === 'admin') { const st = { mode: 'all', keys: new Set(), fallback: true }; _ppSetAllowed(st); return st; }
       const keys = new Set(REG.DEFAULT_BASELINE);
       if (lvl === 'leads') REG.DEFAULT_LEADS_EXTRA.forEach(k => keys.add(k));
@@ -284,24 +276,17 @@ function _ppBuildTierSwitcher() {
   for (const [k,v] of Object.entries(hdrStyles)) header.style.setProperty(k, v, 'important');
   menu.appendChild(header);
 
-  /* GROUP SWITCHER (Van 2026-07-19): one flat list, no "TIER n" wording —
-     Dev · Admin · Leads · each staff group. Group rows come
-     from the hub_groups cache (backfilled for dev by the resolver); the
-     'admins'/'leads' GROUP rows are skipped because the Admin/Leads entries
-     already preview those perspectives. */
+  /* Two entries (2026-12-29): Dev and Admin, the only two kinds of people who
+     sign in. "Admin" previews the ticks on the Admins row (the resolver). */
   const entries = [
     { tier: 'dev',   label: 'Dev',   sub: 'Full access' },
-    { tier: 'admin', label: 'Admin', sub: 'Full edit + download' },
-    { tier: 'leads', label: 'Leads', sub: 'Baseline + Leads tools' }
+    { tier: 'admin', label: 'Admin', sub: 'What the Admins see' }
   ];
-  (window._ppHubGroupsCache || [])
-    .filter(r => r.key !== 'company_baseline' && r.key !== 'admins' && r.key !== 'leads')
-    .forEach(r => entries.push({ team: r.key, label: r.name, sub: 'Staff group' }));
 
   entries.forEach(en => {
     const b = document.createElement('button');
     b.type = 'button';
-    if (en.team) b.setAttribute('data-team', en.team); else b.setAttribute('data-tier', en.tier);
+    b.setAttribute('data-tier', en.tier);
     const bs = {
       'display':'block','width':'100%','text-align':'left','padding':'10px 14px','border':'none',
       'border-bottom':'1px solid rgba(255,255,255,0.07)','background':'transparent','font-family':'inherit',
@@ -309,9 +294,7 @@ function _ppBuildTierSwitcher() {
     };
     for (const [k,v] of Object.entries(bs)) b.style.setProperty(k, v, 'important');
     b.innerHTML = en.label + ' <span style="display:block;font-size:9.5px;font-weight:600;opacity:.7;margin-top:2px;letter-spacing:.5px">' + en.sub + '</span>';
-    const isActive = () => en.team
-      ? (getViewAsLevel() === 'company' && getViewAsTeam() === en.team)
-      : (getViewAsLevel() === en.tier && !(en.tier === 'company' && getViewAsTeam()));
+    const isActive = () => getViewAsLevel() === en.tier;
     b.addEventListener('mouseenter', () => b.style.setProperty('background', 'rgba(255,255,255,0.08)', 'important'));
     b.addEventListener('mouseleave', () => {
       const active = isActive();
@@ -320,7 +303,7 @@ function _ppBuildTierSwitcher() {
     });
     b.addEventListener('click', function (e) {
       e.stopPropagation();
-      if (en.team) setViewAs('company', en.team); else setViewAs(en.tier);
+      setViewAs(en.tier);
     });
     menu.appendChild(b);
   });
@@ -345,24 +328,11 @@ function initTierSwitcher() {
   _ppBuildTierSwitcher();
   try {
     const va = getViewAsLevel();
-    const vTeam = getViewAsTeam();
     const labels = { dev:'DEV', admin:'ADMIN', leads:'LEADS', company:'STAFF' };
     const lbl = document.getElementById('ts-current-label-js');
-    if (lbl) {
-      let text = labels[va] || 'DEV';
-      if (va === 'company' && vTeam) {
-        const row = (window._ppHubGroupsCache || []).find(r => r.key === vTeam);
-        text = ((row && row.name) || vTeam).toUpperCase();
-      }
-      lbl.textContent = text;
-    }
+    if (lbl) lbl.textContent = labels[va] || 'DEV';
     document.querySelectorAll('#ts-menu-js button[data-tier]').forEach(b => {
-      const active = b.getAttribute('data-tier') === va && !(va === 'company' && vTeam);
-      b.style.setProperty('background', active ? '#e8edf7' : 'transparent', 'important');
-      b.style.setProperty('color',      active ? '#10131c' : '#e8edf7', 'important');
-    });
-    document.querySelectorAll('#ts-menu-js button[data-team]').forEach(b => {
-      const active = va === 'company' && b.getAttribute('data-team') === vTeam;
+      const active = b.getAttribute('data-tier') === va;
       b.style.setProperty('background', active ? '#e8edf7' : 'transparent', 'important');
       b.style.setProperty('color',      active ? '#10131c' : '#e8edf7', 'important');
     });
@@ -370,15 +340,11 @@ function initTierSwitcher() {
 }
 window.initTierSwitcher = initTierSwitcher;
 
-function setViewAs(tier, teamKey) {
+function setViewAs(tier) {
   if (!isDev()) return;
-  if (!['dev','admin','leads','company'].includes(tier)) return;
+  if (!['dev','admin'].includes(tier)) return;
   sessionStorage.setItem('pp_view_as', tier);
-  /* pp_view_as stays a PLAIN TIER string (report gates and
-     applyAccessRestrictions all parse it) — a group preview rides a second
-     dev-only key that only the visibility resolver reads. */
-  if (tier === 'company' && teamKey) sessionStorage.setItem('pp_view_team', teamKey);
-  else sessionStorage.removeItem('pp_view_team');
+  sessionStorage.removeItem('pp_view_team');          /* group previews are gone (2026-12-29); clears one an older tab left */
   sessionStorage.removeItem('pp_allowed_tools_v1');   /* re-resolve for the new perspective */
   location.reload();
 }

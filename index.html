@@ -263,8 +263,8 @@
 
 
   <!-- ══════════ GROUPS ADMIN MODAL (dev only — migration 081) ══════════
-       Visibility-only staff groups: assign people to a group and tick which
-       tools each group sees (union with the Company Baseline). Rights are
+       Two access levels (2026-12-29): Dev sees every tool, Admins see the
+       tools ticked here. Rights are
        untouched — this changes what the hub SHOWS, never what RLS allows.
        Reuses the pending-modal frame; content injected by loadGroupsAdmin(). -->
   <div id="groupsAdminModal" class="pending-modal" aria-hidden="true" onclick="if(event.target===this) closeGroupsAdminModal()">
@@ -272,7 +272,7 @@
       <button class="pending-modal-close" onclick="closeGroupsAdminModal()" aria-label="Close">×</button>
       <div class="pending-modal-eyebrow">Dev · Groups</div>
       <h2 class="pending-modal-title" id="ga-title">Staff groups</h2>
-      <p class="pending-modal-sub">Each group sees its own tools plus the Company Baseline. Visibility only — edit rights are unchanged.</p>
+      <p class="pending-modal-sub">Dev sees every tool. Admins see the tools ticked here. Visibility only — edit rights are unchanged.</p>
       <div class="ga-tabs">
         <button type="button" class="ga-tab on" id="gaTabGroups" onclick="gaShowTab('groups')">Groups &amp; tools</button>
         <button type="button" class="ga-tab" id="gaTabPeople" onclick="gaShowTab('people')">People</button>
@@ -284,7 +284,7 @@
         </div>
       </div>
       <div id="gaPeopleView" class="ga-view" hidden>
-        <input type="search" id="gaPeopleSearch" class="ga-search" placeholder="Search people — name, email or group…" oninput="gaFilterPeople(this.value)" autocomplete="off">
+        <input type="search" id="gaPeopleSearch" class="ga-search" placeholder="Search people — name or email…" oninput="gaFilterPeople(this.value)" autocomplete="off">
         <div class="pending-modal-list" id="gaPeopleList"></div>
       </div>
       <div class="pending-modal-empty" id="gaEmpty" hidden>
@@ -310,8 +310,6 @@
     .ga-sec:first-child{margin-top:0}
     .ga-tool{display:flex;align-items:center;gap:9px;padding:5px 2px;font:500 13px/1.3 'Figtree',sans-serif;cursor:pointer}
     .ga-tool input{accent-color:#00A0B4;width:15px;height:15px;flex:0 0 auto;cursor:pointer}
-    .ga-tool.base{opacity:.55;cursor:default}
-    .ga-tool .b{font-size:10px;opacity:.65;border:1px solid rgba(160,180,220,.3);border-radius:999px;padding:1px 7px;margin-left:auto;flex:0 0 auto}
     .ga-note{font-size:11.5px;opacity:.6;margin:10px 2px 0}
     .ga-search{display:block;width:100%;margin:0 0 10px;border-radius:10px;border:1px solid rgba(160,180,220,.3);padding:9px 12px;font:600 12.5px 'Figtree',sans-serif;background:#141a28;color:#e8edf7;outline:none}
     .ga-search:focus{border-color:#00A0B4}
@@ -1781,10 +1779,10 @@ function openOnlineReports(opts) {
 }
 
 /* ══════════ GROUPS ADMIN (dev only — migration 081) ══════════
-   Visibility-only staff groups. Two tabs: per-group tool ticks (saved to
-   hub_groups.tools; checkboxes save instantly) and people→group assignment
-   (via the dev-only set_user_team RPC). The client-side isDev() guards are
-   UX only — RLS + the RPC are the real gate. */
+   Two access levels (2026-12-29). Two tabs: the Admins tool ticks (saved to
+   the 'admins' row of hub_groups; checkboxes save instantly) beside a fixed
+   Dev list, and people with their tier and per-tool roles. The client-side
+   isDev() guards are UX only — RLS + the RPC are the real gate. */
 let _gaGroups = null, _gaPeople = null, _gaSel = null, _gaRoles = [];
 
 function openGroupsAdminModal() {
@@ -1819,8 +1817,8 @@ async function loadGroupsAdmin() {
     _gaGroups = g.data || [];
     _gaPeople = (p.data || []);
     _gaRoles = (r && !r.error && r.data) ? r.data : [];
-    if (!_gaGroups.length) throw new Error('no groups');
-    if (!_gaSel || !_gaGroups.some(r => r.key === _gaSel)) _gaSel = _gaGroups[0].key;
+    if (!_gaGroups.some(r => r.key === 'admins')) throw new Error('no admins row');
+    if (_gaSel !== 'dev') _gaSel = 'admins';
     empty.hidden = true;
     renderGaGroups();
     renderGaPeople();
@@ -1835,23 +1833,24 @@ async function loadGroupsAdmin() {
 }
 function renderGaGroups() {
   const list = document.getElementById('gaGroupList');
-  const membersOf = k => _gaPeople.filter(u => u.team === k).length;   /* any tier — admins/leads are assignable too */
-  list.innerHTML = _gaGroups.map(r => {
-    const cnt = r.key === 'company_baseline' ? (r.tools || []).length + ' tools'
-      : membersOf(r.key) + ' ppl';
-    return '<button type="button" class="ga-grow' + (r.key === _gaSel ? ' on' : '') + '" onclick="gaSelectGroup(\'' + r.key + '\')">'
-      + '<span class="n">' + escGA(r.name) + '</span><span class="c">' + cnt + '</span></button>';
-  }).join('');
+  /* Dev is fixed (every tool); Admins is the one tick list. Any other hub_groups row is not listed: the
+     company baseline is still what a Staff-tier account (the PDF renderer, the test accounts) sees. */
+  const tierCount = t => _gaPeople.filter(u => u.tier === t).length;
+  const items = [
+    { key: 'dev', name: 'Dev', n: tierCount('dev') },
+    { key: 'admins', name: _gaGroups.find(r => r.key === 'admins').name, n: tierCount('admin') }
+  ];
+  list.innerHTML = items.map(r => '<button type="button" class="ga-grow' + (r.key === _gaSel ? ' on' : '') + '" onclick="gaSelectGroup(\'' + r.key + '\')">'
+      + '<span class="n">' + escGA(r.name) + '</span><span class="c">' + r.n + ' ppl</span></button>').join('');
   renderGaTools();
 }
 function gaSelectGroup(k) { _gaSel = k; renderGaGroups(); }
 function renderGaTools() {
   const host = document.getElementById('gaToolList');
   const REG = window.PP_TOOL_REGISTRY;
-  const row = _gaGroups.find(r => r.key === _gaSel);
+  const row = _gaGroups.find(r => r.key === 'admins');
   if (!REG || !row) { host.innerHTML = ''; return; }
-  const baseline = (_gaGroups.find(r => r.key === 'company_baseline') || {}).tools || [];
-  const isBaseRow = row.key === 'company_baseline';
+  const isDevRow = _gaSel === 'dev';
   const own = new Set(row.tools || []);
   const SECS = { analytics: 'Analytics', vault: 'The Vault', docs: 'Documents & Reports', present: 'Presentations' };
   let html = '';
@@ -1863,19 +1862,16 @@ function renderGaTools() {
     if (!keys.length) return;
     html += '<div class="ga-sec">' + SECS[sec] + '</div>';
     keys.forEach(k => {
-      const inherited = !isBaseRow && baseline.indexOf(k) >= 0;
-      const checked = inherited || own.has(k);
-      html += '<label class="ga-tool' + (inherited ? ' base' : '') + '">'
-        + '<input type="checkbox" data-tool="' + k + '"' + (checked ? ' checked' : '') + (inherited ? ' disabled' : '')
+      html += '<label class="ga-tool">'
+        + '<input type="checkbox" data-tool="' + k + '"' + ((isDevRow || own.has(k)) ? ' checked' : '') + (isDevRow ? ' disabled' : '')
         + ' onchange="gaToggleTool(this)">'
         + '<span>' + escGA(REG.TOOLS[k].label) + '</span>'
-        + (inherited ? '<span class="b">baseline</span>' : '')
         + '</label>';
     });
   });
-  html += '<div class="ga-note">' + (isBaseRow
-    ? 'The Company Baseline is what EVERY staff member sees, on top of their group.'
-    : 'Ticks save instantly. Baseline tools are inherited — edit them on the Company Baseline row.') + '</div>';
+  html += '<div class="ga-note">' + (isDevRow
+    ? 'Dev always sees every tool, and the Dev-only ones.'
+    : 'Ticks save instantly.') + '</div>';
   host.innerHTML = html;
 }
 async function gaToggleTool(input) {
@@ -1896,10 +1892,8 @@ let _gaPeopleQuery = '';
 function gaFilterPeople(q) { _gaPeopleQuery = String(q || '').trim().toLowerCase(); renderGaPeople(); }
 function renderGaPeople() {
   const host = document.getElementById('gaPeopleList');
-  const opts = _gaGroups.filter(r => r.key !== 'company_baseline');   /* every group is assignable, incl. Admins + Leads */
-  const gname = k => { const r = _gaGroups.find(g => g.key === k); return r ? r.name : ''; };
   const shown = !_gaPeopleQuery ? _gaPeople : _gaPeople.filter(u =>
-    ((u.full_name || '') + ' ' + (u.email || '') + ' ' + (u.tier || '') + ' ' + gname(u.team || '')).toLowerCase().includes(_gaPeopleQuery));
+    ((u.full_name || '') + ' ' + (u.email || '') + ' ' + (u.tier || '')).toLowerCase().includes(_gaPeopleQuery));
   if (!shown.length) { host.innerHTML = '<div class="ga-noresults">No one matches "' + escGA(_gaPeopleQuery) + '".</div>'; return; }
   const REG = window.PP_TOOL_REGISTRY;
   host.innerHTML = shown.map(u => {
@@ -1916,16 +1910,8 @@ function renderGaPeople() {
       : '';
     if (u.tier === 'dev') right = tierSel + '<span class="fixed">all access</span>';
     else if (u.tier === 'client' || u.tier === 'guest') right = '<span class="fixed">External · ' + escGA(u.tier) + '</span>';
-    else {
-      /* admins + staff are all assignable (Van 2026-07-19); only the
-         "unassigned" meaning differs per tier */
-      const unassigned = u.tier === 'admin' ? 'Unassigned — sees everything'
-        : 'Unassigned — baseline only';
-      right = tierSel + '<select onchange="gaAssign(\'' + u.id + '\', this)">'
-        + '<option value=""' + (!u.team ? ' selected' : '') + '>' + unassigned + '</option>'
-        + opts.map(r => '<option value="' + r.key + '"' + (u.team === r.key ? ' selected' : '') + '>' + escGA(r.name) + '</option>').join('')
-        + '</select>';
-    }
+    /* no group picker (2026-12-29): the tier alone decides the tool list */
+    else right = tierSel + '<span class="fixed">' + (u.tier === 'admin' ? 'Admins tools' : 'baseline tools') + '</span>';
     /* ── ROLES line (mig 089): default from tier + per-tool editor chips ──
        Groups = which tools you SEE · Roles = whether you can EDIT them.
        dev/admin are global Editors; company defaults to Viewer with
@@ -1967,16 +1953,6 @@ async function gaRemoveRole(userId, toolKey) {
   if (error) { alert('Revoke failed: ' + error.message); return; }
   _gaRoles = _gaRoles.filter(x => !(x.user_id === userId && x.tool_key === toolKey));
   renderGaPeople();
-}
-async function gaAssign(userId, sel) {
-  sel.disabled = true;
-  const { error } = await window.sb.rpc('set_user_team', { target_user: userId, new_team: sel.value || null });
-  sel.disabled = false;
-  if (error) { alert('Assignment failed: ' + error.message); loadGroupsAdmin(); return; }
-  const u = _gaPeople.find(x => x.id === userId);
-  if (u) u.team = sel.value || null;
-  renderGaGroups();   /* member counts */
-  gaRefreshVisibility();
 }
 /* default-role (tier) change — dev-only RPC (090); the DB refuses to demote
    the last developer, so the panel can never lock itself out */
@@ -2816,7 +2792,7 @@ document.addEventListener('keydown', (ev) => {
   </div>
 </div>
 
-<script src="shared/auth.js?v=6a26ac28"></script>
+<script src="shared/auth.js?v=ed685125"></script>
 <script src="shared/pp-telemetry.js?v=a1e39d4f"></script>
 <script src="shared/desktop-pins.js?v=e2416017"></script>
 <script src="shared/gslides-watch.js?v=56a9d95d"></script>

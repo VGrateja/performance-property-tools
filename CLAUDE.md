@@ -65,8 +65,9 @@ yourself it needs a real HTTP server, not `file://`.
 - **Per-tool editors** live in `public.tool_roles`, checked by `has_tool_role(tool, role)`. A tool that needs its own
   editors gets a predicate such as `sold_check_can_write() = is_writer() OR has_tool_role('sold-check', 'editor')` and its RLS uses
   it. Copy that pattern for a new tool.
-- **Groups** (`hub_groups` + `profiles.team`): allowed tools = the company baseline plus the person's group. Dev sees
-  all; an unassigned admin sees all. Applied to cards, dock, search, pins and the deep-link bounce in `auth-gate.js`.
+- **Groups** (`hub_groups`): two levels since 2026-12-29. Dev sees all. An admin sees exactly the ticks on the `admins`
+  row, whatever `profiles.team` holds. Any other tier (only the service accounts now) sees the `company_baseline` row,
+  which the Groups panel does not list. Applied to cards, dock, search, pins and the deep-link bounce in `auth-gate.js`.
   Groups never change write rights.
 - Tool keys live in `shared/tool-registry.js` (its `DEFAULT_BASELINE` fallback must stay in step with the
   `company_baseline` group row). `linkOpen` / `embedOpen` let a page load for any signed-in staff member
@@ -93,7 +94,7 @@ note. Add a page name for detail, or `--table <name>` to see every page that use
 - **A new tool needs:** a page in `tools/` that loads the standard shared files in the standard order (copy the head of a
   small recent page such as `tools/vr-projection.html`: os-chrome, os-theme, supabase-client, error-reporter,
   tool-registry, auth, auth-gate, pp-telemetry); a key in `shared/tool-registry.js`; a card in `index.html`; a feature
-  note; then the owner ticks it into groups in the Groups panel, or assigned staff cannot see it.
+  note; then the owner ticks it for Admins in the Groups panel, or the Admins cannot see it.
 
 ## Shared modules (`shared/`)
 
