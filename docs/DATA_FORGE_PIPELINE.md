@@ -258,7 +258,7 @@ Shape: `id text PK default 'latest'`, `data jsonb`, `uploaded_at`, `uploaded_by`
 
 - **L0** `rdp_sources` (registry, `last_ingested_at`). **L1** `rdp_regions` (PK `slug`, +`aliases` jsonb; 051 adds 8 state rows), `rdp_metrics` (controlled vocab; 051 adds vacancy_rate_h/u, commenced_h/u, underemployment).
 - **L1 raw** `rdp_raw_series` — long format, **PK (source, region_slug, metric, freq, period)**, `value numeric`. Source is in the PK so overlapping feeds coexist and marts pick the authoritative one. Secondary indexes (metric,period) and (region_slug,metric). **No FK** to regions/metrics — a typo'd slug/metric ingests silently; marts must validate.
-- **L2 marts** (uniform `region_slug` PK, `payload jsonb`, `source_month`, `computed_at`, `computed_by`): `rdp_report_feed` (+`cluster`, indexed), `rdp_vr_forecast`, `rdp_runway`, `rdp_demand_score`, `rdp_civ`. Plus cluster-compat views (`rdp_report_feed_capital/_qld/_nsw/_vicwatas`, `security_invoker=on`) and `rdp_runway_config` (052).
+- **L2 marts** (uniform `region_slug` PK, `payload jsonb`, `source_month`, `computed_at`, `computed_by`): `rdp_report_feed` (+`cluster`, indexed), `rdp_vr_forecast`, `rdp_runway`, `rdp_demand_score` (`rdp_civ` was dropped by migration 141 on 2026-12-29: nothing read it). Plus cluster-compat views (`rdp_report_feed_capital/_qld/_nsw/_vicwatas`, `security_invoker=on`) and `rdp_runway_config` (052).
 - **Lineage:** `rdp_runs` — append-only run log (id, dataset, source_month, row_count, status, run_by, run_at). Distinct from the per-point `forge_data_status` current-state health row.
 
 ### RLS

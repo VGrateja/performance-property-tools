@@ -59,8 +59,9 @@ yourself it needs a real HTTP server, not `file://`.
 **Groups decide what you see; roles decide what you can change.** Both sit on `public.profiles`.
 
 - **Tier** (`profiles.tier`): `dev` (the owner: edits everything, view-as, the Groups/Roles panel) · `admin` (editor
-  everywhere) · `company`, shown as "Staff" (view and download) · `client`/`guest` (dormant, no members). Global writes
-  need `is_writer()` (dev or admin), enforced by RLS, so a UI bug cannot write.
+  everywhere) · `company`, shown as "Staff" (view and download) · `client`/`guest` (no members; refused at
+  sign-in, as is any profile that is not `active`). Global writes need `is_writer()` (dev or admin),
+  enforced by RLS, so a UI bug cannot write.
 - **Per-tool editors** live in `public.tool_roles`, checked by `has_tool_role(tool, role)`. A tool that needs its own
   editors gets a predicate such as `sold_check_can_write() = is_writer() OR has_tool_role('sold-check', 'editor')` and its RLS uses
   it. Copy that pattern for a new tool.
@@ -83,7 +84,7 @@ yourself it needs a real HTTP server, not `file://`.
 `node scripts/tool-index.mjs` prints every page with its registry key, the tables it reads and writes, and its feature
 note. Add a page name for detail, or `--table <name>` to see every page that uses a table. Use it instead of a list here.
 
-- `index.html` is the desktop: a dock of tool tiles plus two section windows (Vault, Arena).
+- `index.html` is the desktop: a dock of tool tiles plus one section window (Vault).
 - The largest pages are `presentation.html` (about 1.2 MB, the deck builder), `irr-calculator.html`,
   `online-reports.html` (36 regional reports with an in-browser edit system; per-region state in `reports_state`) and
   `buying-selling-slides.html`. Search for the part you need; do not read one whole.
@@ -162,7 +163,7 @@ note. Add a page name for detail, or `--table <name>` to see every page that use
   `git diff --numstat`.
 - Files with emoji or curly quotes have been corrupted before (UTF-8 saved as Windows-1252). Edit them carefully and read
   the diff.
-- `shared/vercel-img.js` is loaded by five pages and must stay. It is deliberately inert off Vercel.
+- `shared/vercel-img.js` is loaded by four pages and must stay. It is deliberately inert off Vercel.
 - `reports_state` page ids (`p1`, `p2`, ...) overlap between regional and research reports but mean different content.
   The sync UI warns about this on purpose.
 - Book text (`public.books`) and Academy course text (`academy_*` tables) are proprietary and live only in the database.

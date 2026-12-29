@@ -25,11 +25,10 @@
   var doc = document, root = doc.documentElement;
 
   /* ── PP_escapeHtml ──────────────────────────────────────────────────────
-     One HTML-escaper for the whole hub. Six tools each carried their own copy
-     (index, arena, arena-chess, arena-scrabble, arena-typing, cadence) escaping
-     the same five characters — but they disagreed on null: three returned the
-     literal string "null", three returned ''. This is the '' behaviour, which
-     is the one you want in UI text. Those six now delegate here.
+     One HTML-escaper for the whole hub. Six pages each carried their own copy
+     escaping the same five characters — but they disagreed on null: three
+     returned the literal string "null", three returned ''. This is the ''
+     behaviour, which is the one you want in UI text.
 
      Lives in os-chrome because every one of them already loads it in <head>,
      ahead of their inline scripts — no new include and no load-order risk. */
@@ -44,7 +43,6 @@
     pulse:  '<svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>',
     lock:   '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>',
     check:  '<svg viewBox="0 0 24 24"><path d="M4 6h9M4 12h9M4 18h9"/><path d="M16 6l2 2 4-4"/><path d="M16 17l2 2 4-4"/></svg>',
-    game:   '<svg viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="10" rx="5"/><path d="M8 12v2M7 13h2M16.5 12.2v.1M14.8 13.8v.1"/></svg>',
     book:   '<svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 012-2h13v16H6a2 2 0 00-2 2z"/><path d="M4 19a2 2 0 012-2h13"/></svg>',
     present:'<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v3M8 21h8"/><path d="M7 12l3-3 2 2 4-4"/></svg>',
     people: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3 3-5 6-5s6 2 6 5"/><circle cx="17" cy="9" r="2.4"/><path d="M16 15c2.6.2 5 1.9 5 4.5"/></svg>',
@@ -63,7 +61,6 @@
   var SECTIONS = {
     analytics: { name: 'Analytics Hub',       a1: BRAND_A1, a2: BRAND_A2, glyph: 'pulse'   },
     vault:     { name: 'The Vault',           a1: BRAND_A1, a2: BRAND_A2, glyph: 'lock'    },
-    arena:     { name: 'Performance Arena',   a1: BRAND_A1, a2: BRAND_A2, glyph: 'game'    },
     docs:      { name: 'Documents & Reports', a1: BRAND_A1, a2: BRAND_A2, glyph: 'book'    },
     present:   { name: 'Presentations',       a1: BRAND_A1, a2: BRAND_A2, glyph: 'present' }
   };

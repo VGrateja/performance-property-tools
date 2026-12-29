@@ -21,8 +21,6 @@
 // database host that is not a read is refused before it is sent — table
 // writes, file uploads, and every database function except the few the
 // database itself declares read-only. Refused writes are counted per page.
-// (Live sockets cannot be fenced this way; the Arena pages may show the test
-// account as present for a few seconds.)
 //
 //   node scripts/smoke-staging.mjs                      staging, every page
 //   node scripts/smoke-staging.mjs tools/a.html …       only the named pages
@@ -62,7 +60,7 @@ if (!DB || !ANON || !EMAIL || !PASSWORD) stop('missing settings: SUPABASE_URL, S
 const DB_HOST = new URL(DB).hostname;
 
 /* database functions the database itself declares read-only (STABLE) and the pages call */
-const READ_FUNCTIONS = new Set(['current_tier', 'get_scrabble_rack_counts', 'pp_usage_dashboard', 'pp_usage_live']);
+const READ_FUNCTIONS = new Set(['current_tier', 'pp_usage_dashboard', 'pp_usage_live']);
 const isRead = (method, path) =>
   method === 'GET' || method === 'HEAD' || method === 'OPTIONS' ||
   (method === 'POST' && (/^\/auth\/v1\/token$/.test(path) || /^\/storage\/v1\/object\/(?:sign|list)\//.test(path) ||

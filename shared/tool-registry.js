@@ -83,13 +83,9 @@
     /* RETIRED 2026-08-24: Cadence, Tenant Application Summary, Performance Scorecards.
        Their pages, tables and functions were deleted 2026-09-30 (migration 123).
        Keep their keys and their two sections ('pm', 'people') out of this list. */
-    /* arena ('arena' = the arcade landing page itself) */
-    'arena':            { sec: 'arena',     file: 'arena.html',                  label: 'Performance Arena' },
-    'arena-typing':     { sec: 'arena',     file: 'arena-typing.html',           label: 'Typing Test' },
-    'arena-chess':      { sec: 'arena',     file: 'arena-chess.html',            label: 'Chess' },
-    'arena-scrabble':   { sec: 'arena',     file: 'arena-scrabble.html',         label: 'Scrabble' },
-    'arena-skribbl':    { sec: 'arena',     file: 'arena-skribbl.html',          label: 'Skribbl' },
-    'arena-sudoku':     { sec: 'arena',     file: 'arena-sudoku.html',           label: 'Sudoku' },
+    /* RETIRED 2026-12-29: the Arena (lobby, typing, chess, scrabble, skribbl, sudoku). Its pages are
+       deleted; the games live in Performance OS. Keep its keys and its section ('arena') out of this
+       list. Group rows may still name them: nothing here looks such a key up, so it does nothing. */
     /* docs */
     'documents':        { sec: 'docs',      file: 'whitepapers-strategies.html', label: 'Documents' },
     'online-reports':   { sec: 'docs',      file: 'online-reports.html',         label: 'Residential Research Reports' },
@@ -119,7 +115,6 @@
   var DEFAULT_BASELINE = ['clock', 'runway-demand',
     'documents', 'online-reports', 'research-reports',
     'present-new', 'present-company', 'present-mine', 'present-library',
-    'arena', 'arena-typing', 'arena-chess', 'arena-scrabble', 'arena-skribbl', 'arena-sudoku',
     'performance'];
   /* Was ['scorecards'] — emptied 2026-08-24 with the People & Culture section.
      The 'leads' tier is already retired (mig 089), so this list now has no

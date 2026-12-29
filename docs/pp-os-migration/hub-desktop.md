@@ -12,6 +12,66 @@ sorted once, right after `APPS` is defined and before anything renders, so card 
 fly-out use the same order. New Vault tools need no placement: they sort into place. Pins are unaffected (they resolve by
 section and name).
 
+## Hub slimmed for the data team (2026-12-29)
+
+The hub is now used by the data team only (see the 2026-12-23 section below), so three things built for company-wide use
+were taken out.
+
+**Removed**
+
+- **The Arena.** The lobby and the five games (typing, chess, scrabble, skribbl, sudoku), their dock tile, section window,
+  search entries, tool keys, pictures, scripts and feature notes. The games live in the Performance OS. The home page used
+  to read the score tables on every open, for every person; it now reads no `arena_*` table at all.
+- **Self sign-up and its approval screens.** The register form, the "Pending approvals" pill and window, and the code behind
+  them. Registration had been switched off for months and nobody was waiting.
+- **Client and guest shaping.** The locked cards, the blur styles, and the Client and Guest entries in the owner's
+  view-as menu. Neither tier has members.
+
+**Kept on purpose**
+
+- **Every way an existing account signs in:** password, emailed one-time code, Google, the password-recovery link, and a
+  saved sign-in. The one-time code was shared with registration but is also what an existing account gets when it signs in
+  without a password.
+- The "hub has moved" notice, the team link, the welcome step, view-as and group preview, and the Groups panel (its window
+  frame still uses the `pending-modal` class names in `shared/common.css`).
+- `isClient`, `isGuest`, `isLimitedUser`, `isViewOnly` and `getAccessLevel` in `shared/auth.js`: tool pages call them.
+- The tier names in the database, RLS and the sign-up trigger.
+- The dock's size rule: `--dock-tile` divides the screen by the number of tiles, so it went from 13 to 12.
+
+**Two safety behaviours** (`_refusalFor` in `shared/auth.js`), at sign-in and when a saved sign-in resumes
+
+- A profile that is not `active` (pending, rejected, anything else) is signed out, with "This account is not active. Ask the
+  hub owner for access."
+- A profile whose tier is `client` or `guest` is signed out, with "This account has no access to the hub." Without this, taking
+  the guest screens away would have given such an account the staff screens.
+- Both are judged only on a profile that was actually read. A lookup that fails (a network blip) signs nobody out, as before.
+- The line shows on the sign-in form, so a device without the team link sees the "hub has moved" notice instead.
+
+**Done in the database the same day (on the owner's word)**
+
+- Migration 141 dropped four tables that nothing read or wrote: `os_announcements`, `os_events`, `runway_snapshots`,
+  `rdp_civ`.
+- Migration 142 deleted the five staff groups that had no tool ticked (`leads`, `au_staff`, `trust_team`, `finance_team`,
+  `it_team`). Their five members became unassigned; nobody lost anything, since those groups granted nothing. Seven
+  groups remain. The four other inactive groups carry a tool list and stay, for when one of those people is let back in.
+
+**Still to do in the database (a later migration, on the owner's word)**
+
+- Take the Arena keys (`arena`, `arena-typing`, `arena-chess`, `arena-scrabble`, `arena-skribbl`, `arena-sudoku`) out of
+  `hub_groups.tools`. Until then they do nothing: no code looks up a key that is not in the registry. Saving a group in the
+  Groups panel leaves them in place.
+- The `arena_*` tables, their functions and the scrabble word table are still there, unused by the hub. Check that nothing
+  else reads them before dropping them.
+- Saved desktop shortcuts to a game stay in `desktop_pins`; the desktop skips a shortcut whose tool no longer exists. An old
+  `#arena` bookmark opens the plain hub.
+
+**How it was checked:** a headless browser drove the real login form before and after, against a stand-in database (right and
+wrong password, one-time code, Google, saved sign-in, failed lookup, dead session, client, guest, pending, rejected,
+suspended); a second check opened the signed-in home page with old group rows, old shortcuts and an old bookmark and found
+no `arena_*` read and no missing file; `npm run check` and `npm run smoke` pass.
+
+OS port: nothing to copy. This is hub-only.
+
 ## Hub restricted to the data team (2026-12-23)
 
 The hub is closed to general staff, who now use Performance OS. Only the data team keeps access.
@@ -43,3 +103,5 @@ OS port: nothing to copy. This is hub-only.
 - 2026-12-10: Dock sized for 13 tiles. The Performance tile (hub PR #44) was the 13th and pushed the row off the right edge, because `--dock-tile` in `index.html` divides the screen width by the number of tiles. A new dock tile needs that divisor raised.
 - 2026-12-23: hub restricted to the data team: the login screen shows a "use Performance OS" notice and no sign-in form
   unless the device has the team link; all other accounts are blocked in Supabase Auth.
+- 2026-12-29: hub slimmed for the data team: the Arena, self sign-up with its approval screens, and the client/guest screens
+  are gone; accounts that are not active, or are client/guest, are refused at sign-in; the dock is sized for 12 tiles.

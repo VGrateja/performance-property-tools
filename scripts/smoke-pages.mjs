@@ -162,7 +162,7 @@ const INTERACT = {
   'index.html': async (page, problems) => {
     const r = await page.evaluate(() => {
       const out = { helpers: '', sections: [], tools: [] };
-      try { window.ppToolAllowed('clock'); window.ppSectionAllowed('arena'); } catch (e) { out.helpers = String((e && e.message) || e); }
+      try { window.ppToolAllowed('clock'); window.ppSectionAllowed('vault'); } catch (e) { out.helpers = String((e && e.message) || e); }
       document.querySelectorAll('.hub-tour').forEach(e => e.remove());   // the first-run tour sits over the dock
       let went = null;
       window.navigateToTool = url => { went = url; };                    // record where a tool tile goes instead of leaving

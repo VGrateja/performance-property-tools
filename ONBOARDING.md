@@ -149,7 +149,7 @@ Every tool wears the same OS chrome. Don't hand-roll a header.
 3. At the top of `<body>`, add the wallpaper + the uniform app bar:
    `<div class="wall scrim"></div>` then `PP_OS.initChrome({ name: '...', section:
    '...', backHref: '../index.html' })`. Section is one of analytics / vault / pm /
-   arena / docs / present / people (sets the accent + chip).
+   docs / present / people (sets the accent + chip).
 4. Point the body background to transparent so the wallpaper shows through.
 5. Wire it into `index.html` → the `APPS` config for its section (give it a
    per-tool icon), so it appears in that section's window.

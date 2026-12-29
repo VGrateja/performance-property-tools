@@ -160,3 +160,5 @@ one at a time, so the database's own migration table knows only a few of them. T
 | 138_performance_company_baseline.sql | applied | 2026-12 | verified live 2026-12-19: 'performance' is in the company baseline group |
 | 139_valuation_engine.sql | applied | 2026-12-14 | verified live 2026-12-19: table valuation_jobs exists |
 | 140_valuation_engine_progress.sql | applied | 2026-12-15 | verified live 2026-12-19: valuation_jobs.progress exists |
+| 141_drop_unused_tables.sql | applied | 2026-12-29 | verified live 2026-12-29: os_announcements, os_events, runway_snapshots and rdp_civ are gone (104 public tables), no policy left behind |
+| 142_delete_empty_groups.sql | applied | 2026-12-29 | verified live 2026-12-29: 7 groups left (5 empty ones gone), 62 profiles kept, the 5 members became unassigned |
