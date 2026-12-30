@@ -10,6 +10,11 @@ is `payload.hdr` (`title`, `subtitleL` for Houses, `subtitleR` for Units).
 - **Stamp.** On a cloud Save (`saveState`), if the signed-in email is `saskia@performanceproperty.com.au`, both edition texts
   become `EDITION <month> – <year>`, using the save date in Melbourne time (`_stampEditionIfOwner`). October is edition 10, and
   every save in October keeps 10. Anyone else's save leaves the edition as it is. Offline saves don't stamp.
+- **A Dev's save stamps too (2026-12-30).** `_stampEditionIfOwner` also stamps when `isDev()` is true (the signed-in tier, not
+  the View-as one). Why: the Clock PDF prints the header, and the December file was named Edition 12 but read Edition 10 on
+  its face, because the header had not been saved by the edition owner since October. A save by either person in a new month
+  moves the edition to that month, so save only once that month's Clock is the one to publish. Check:
+  `scratch/clock-edition-owner/check.mjs` (runs the page's own rule with made-up people).
 - **Not editable.** The two edition badges are not `.hdr-editable`, so nobody can type over them, in view or edit mode. Only
   Saskia's saves change them. (The title stays editable.)
 - **Badge.** `applyHdr` renders "EDITION <n> – <yyyy>" as a teal pill: the number in a dark disc (22px), then "EDITION" and the
@@ -77,3 +82,5 @@ is `payload.hdr` (`title`, `subtitleL` for Houses, `subtitleR` for Units).
   deck. The old embed showed the app bar and cut the dials off. Not in pp-os yet.
 - 2026-12-28: the slide embed (`?embed=1`) has State and Type filters on their own row above the market chips. The chip size is
   now measured with every chip on, so the bar keeps its height when chips are switched. Not in pp-os yet.
+- 2026-12-30: a Dev's save now stamps the edition too (it was the edition owner's saves only), so the month's Clock PDF can be
+  made with the right edition on its face. Nothing to port to pp-os: its monthly copy from the hub stamps the edition itself.
