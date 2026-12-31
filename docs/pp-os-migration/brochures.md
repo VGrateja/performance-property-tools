@@ -60,6 +60,34 @@ Copy link), but the link may be Google Drive, a PDF or a web page. Edit mode kee
 the open list. Verified: `scratch/_verify-case-studies.mjs` (test account, samples in-page only, cloud
 writes off) — all checks pass.
 
+## Video covers (2026-12-31)
+
+The owner asked for a way to pick the picture that stands as a video's cover. Every video in the folder is a
+link to a hosted video, and a page cannot take a frame out of one, so the cover is a picture an editor uploads.
+
+- **Where:** edit mode of the Videos folder only (`cover: true` on the video kind in `_WSX_LINK_KINDS`;
+  brochures and case studies have none). Each video row ends with its thumbnail, **Choose cover** (**Change
+  cover** once one is set) and **Use automatic**.
+- **Choose cover** opens the file picker. The page cuts the picture to 16:9 around its centre, shrinks it to
+  640 x 360, and uploads it as a JPEG to the private Storage bucket `video-covers` under a new name each time
+  (`c-<time>-<random>.jpg`, never an overwrite). The video keeps only that name, in a new item field `cover`;
+  the file it replaces is removed.
+- **Use automatic** deletes the field and the file, and the thumbnail the video link gives comes back.
+- **View mode:** a video with `cover` shows it through a one-hour signed link (asked for once, and again after
+  50 minutes). No cover, or one that will not load: the provider's thumbnail, as before.
+- Removing a video removes its cover file. A file that is not a picture, or an upload the storage refuses,
+  leaves the cover as it was and says so on the row.
+- **Data:** `documents_state` row 1, section `videos`, item field `cover` (a file name in `video-covers`, or
+  absent). The picture itself is never stored in `documents_state`.
+- **Access:** migration `147_video_covers_bucket.sql`. The bucket is private; signed-in staff read; insert and
+  delete need `is_writer()` (dev or admin), the same people who can save the list; 1 MB a file, JPEG only.
+- **The check:** `scratch/videos-cover/check.mjs` drives the page against a stand-in database and storage
+  (nothing reaches the live one), 26 checks: red before the change, green after.
+- **What the OS port must copy:** the OS keeps its own list of videos, so this is its own work item there. It
+  needs a `cover` field on the video item in the contract, an upload and a remove procedure in the API (the Web
+  holds no storage client), storage for the pictures, and the cover on the row and on the preview still. A hub
+  `cover` value names a file in the hub's bucket and means nothing in the OS: covers are chosen again there,
+  or the files are copied with the items.
 ## pp-os
 
 pp-os mirror owed: a Brochures entry in Advisory beside Strategies & Frameworks and Videos, the same item
@@ -77,3 +105,4 @@ lands (they are in `documents_state` → section `brochures`).
 - 2026-11-05 (later) — Case studies drop Status and Category (Van): no status dot or legend, editor columns Title | Link | Portfolio Value | Size; the row's sub line reads "Portfolio Value … · Size … · Updated …". New fields `portfolioValue`, `size` (free text); old `status` values on case studies are kept but not shown.
 - 2026-11-05 (later) — A case study stored with status "updating" is no longer locked as "Being updated" (case studies have no status, and the editor no longer offers one to clear it): `_wsxVideoState(item, K)` skips the status check when `K.caseStudy`.
 - 2026-11-05 (later) — Case-study rows: Portfolio Value and Size move out of the sub line into their own column before the buttons (label over a large teal figure, "—" when empty, aligned on every row); no "Updated" date on case studies; an empty sub line is left out.
+- 2026-12-31 — Video covers: in edit mode each video has Choose cover / Use automatic; the chosen picture (cut to 640 x 360) is kept in the private `video-covers` bucket (migration 147) and the item holds its name in `cover`; view mode shows it in place of the provider's thumbnail.

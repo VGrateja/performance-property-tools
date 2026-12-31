@@ -1052,6 +1052,13 @@
   .wsx-legend b{ color:var(--wsx-title); font-weight:700 }
   .wsx-ehead--video, .wsx-erow--video{ grid-template-columns:150px 1.4fr 1.7fr 1fr 90px 36px }
   .wsx-erow--video .wsx-field--wide{ grid-column:1 / -1 }
+  /* video covers (2026-12-31): a picture an editor chose, in place of the provider's own thumbnail */
+  .wsx-cover{ display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+  .wsx-cover-btn{ height:30px; padding:0 12px; border-radius:6px; background:transparent; border:1px solid var(--wsx-hair); color:var(--wsx-title); font:inherit; font-size:12px; font-weight:700; cursor:pointer; white-space:nowrap }
+  .wsx-cover-btn:hover{ border-color:var(--wsx-teal); color:var(--wsx-teal) }
+  .wsx-cover-btn[disabled]{ opacity:.5; cursor:default }
+  .wsx-cover-msg{ font-size:12px; font-weight:500; color:var(--wsx-sub) }
+  .wsx-cover-msg.is-bad{ color:var(--wsx-red) }
   /* brochures (2026-10-21): no Length column, a page glyph instead of the play button, a tall PDF preview */
   .wsx-ehead--doc, .wsx-erow--doc{ grid-template-columns:150px 1.4fr 1.7fr 1fr 36px }
   /* case studies (2026-11-05): no Status; Portfolio Value + Size instead of Category */
@@ -4255,6 +4262,7 @@ function _wsxRemoveItem(secIdx, subIdx, itemIdx) {
   const mine = item.url && _wsxPinned(item.url);
   if (!confirm('Remove ' + name + '?' + (mine ? ' Your desktop pin for it is removed too.' : ''))) return;
   try { if (mine) { const hit = PP_PINS.get().find(p => p.url === item.url); if (hit) PP_PINS.remove(hit.id); } } catch (_) {}
+  if (item.cover) _wsxDropCover(item.cover);   /* a video's chosen cover goes with it */
   arr.splice(itemIdx, 1);
   persist();
   renderAll();
@@ -4343,11 +4351,11 @@ function _wsxBrand(item) { const t = String(item.title || '').trim(); return _WS
 function _wsxBrandTitle(item, brand) { const t = String(item.title || '').trim(); return (brand && t.replace(brand.re, '')) || t; }
 /* what differs between the Videos and Brochures folders */
 const _WSX_LINK_KINDS = {
-  video: { noun: 'video', Noun: 'Video', info: _wsxVideoInfo, doc: false, mail: true, pin: true, brands: false, dateLabel: 'Added', copyTitle: 'Copy the video link',
+  video: { noun: 'video', Noun: 'Video', info: _wsxVideoInfo, doc: false, mail: true, pin: true, brands: false, cover: true, dateLabel: 'Added', copyTitle: 'Copy the video link',
            urlHead: 'Video URL<small>YouTube · Vimeo · Loom · Drive</small>', filter: 'Filter videos', empty: 'No videos yet.',
            legend: '<b>Copy email</b> puts the approved wording and the link on your clipboard — paste it into your email. <b>Preview</b> plays it here.',
            previewTip: 'Play here without leaving the hub',
-           note: 'Changes save as you type. Paste the share link of the video (YouTube, Vimeo, Loom or Google Drive) — the thumbnail and Preview come from it. "Copy email" uses the wording you type, or the title + blurb + link when you leave it empty.' },
+           note: 'Changes save as you type. Paste the share link of the video (YouTube, Vimeo, Loom or Google Drive) — the thumbnail and Preview come from it. "Choose cover" swaps the thumbnail for a picture of yours. "Copy email" uses the wording you type, or the title + blurb + link when you leave it empty.' },
   brochure: { noun: 'brochure', Noun: 'Brochure', info: _wsxPdfInfo, doc: true, mail: false, pin: false, brands: true, dateLabel: 'Updated', copyTitle: 'Copy the brochure link',
            urlHead: 'PDF link<small>Google Drive or a direct PDF link</small>', filter: 'Filter brochures', empty: 'No brochures yet.',
            legend: '<b>Preview</b> opens the PDF here. <b>Copy link</b> puts the link on your clipboard, ready to send.',
@@ -4380,21 +4388,113 @@ function _wsxTabs(subs, onPick) {
   return bar;
 }
 const _wsxVimeoThumbs = {};
-function _wsxThumb(info, doc) {
+/* ─── Video covers (2026-12-31) ───
+   An editor can choose a picture for a video; it is shown in place of the
+   provider's own thumbnail. The picture is cut to 16:9, shrunk to 640 x 360 and
+   kept in the private `video-covers` bucket (migration 147); the item holds
+   only its path, `cover`. A reader gets a signed link, asked for once and asked
+   for again after 50 minutes (a link lasts an hour). No cover, or one that will
+   not load: the provider's thumbnail, as before. */
+const WSX_COVER_BUCKET = 'video-covers', WSX_COVER_W = 640, WSX_COVER_H = 360;
+const _wsxCoverLinks = {};   /* path → { at, link: a promise of the signed link, '' when there is none } */
+function _wsxCoverLink(path) {
+  if (!path || !window.sb) return Promise.resolve('');
+  const had = _wsxCoverLinks[path];
+  if (had && Date.now() - had.at < 50 * 60 * 1000) return had.link;
+  const link = Promise.resolve().then(() => window.sb.storage.from(WSX_COVER_BUCKET).createSignedUrl(path, 3600))
+    .then(r => (r && r.data && r.data.signedUrl) || '').catch(() => '');
+  _wsxCoverLinks[path] = { at: Date.now(), link: link };
+  return link;
+}
+function _wsxDropCover(path) {
+  delete _wsxCoverLinks[path];
+  try { Promise.resolve(window.sb.storage.from(WSX_COVER_BUCKET).remove([path])).catch(() => {}); } catch (_) {}
+}
+/* cut the chosen picture to 16:9, store it, and hand back its path or what went wrong */
+async function _wsxSaveCover(file, oldPath) {
+  if (!/^image\//.test(file.type || '')) return { error: 'That file is not a picture.' };
+  let blob = null;
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.max(WSX_COVER_W / bmp.width, WSX_COVER_H / bmp.height);
+    const w = bmp.width * scale, h = bmp.height * scale;
+    const c = document.createElement('canvas'); c.width = WSX_COVER_W; c.height = WSX_COVER_H;
+    const g = c.getContext('2d');
+    g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, WSX_COVER_W, WSX_COVER_H);   /* a see-through picture gets a white ground, not black */
+    g.drawImage(bmp, (WSX_COVER_W - w) / 2, (WSX_COVER_H - h) / 2, w, h);
+    blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.85));
+  } catch (_) { blob = null; }
+  if (!blob) return { error: 'That picture could not be read. Try a JPG or PNG.' };
+  const path = 'c-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + '.jpg';
+  let up = null;
+  try { up = await window.sb.storage.from(WSX_COVER_BUCKET).upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000', upsert: false }); }
+  catch (e) { up = { error: e }; }
+  if (!up || up.error) return { error: 'The cover could not be saved. Try again.' };
+  if (oldPath) _wsxDropCover(oldPath);
+  return { path: path };
+}
+/* edit mode: the cover of one video — its picture, "Choose cover" and, once chosen, "Use automatic" */
+function _wsxCoverField(secIdx, subIdx, itemIdx, K) {
+  const wrap = document.createElement('div'); wrap.className = 'wsx-field wsx-field--wide wsx-cover';
+  const file = document.createElement('input');
+  file.type = 'file'; file.accept = 'image/*'; file.hidden = true; file.className = 'wsx-cover-file'; file.setAttribute('aria-label', 'Cover picture');
+  const pick = document.createElement('button'); pick.type = 'button'; pick.className = 'wsx-cover-btn wsx-cover-pick';
+  pick.title = 'Pick a picture from your computer to show as this video\'s thumbnail';
+  const clear = document.createElement('button'); clear.type = 'button'; clear.className = 'wsx-cover-btn wsx-cover-clear'; clear.textContent = 'Use automatic';
+  clear.title = 'Go back to the thumbnail the video link gives';
+  const msg = document.createElement('span'); msg.className = 'wsx-cover-msg'; msg.setAttribute('aria-live', 'polite');
+  const say = (text, bad) => { msg.textContent = text; msg.classList.toggle('is-bad', !!bad); };
+  let thumb = null;
+  const draw = () => {
+    const it = _itemAt(secIdx, subIdx, itemIdx) || {};
+    const next = _wsxThumb(K.info(it.url), false, it.cover);
+    if (thumb) thumb.replaceWith(next); else wrap.insertBefore(next, wrap.firstChild);
+    thumb = next;
+    pick.textContent = it.cover ? 'Change cover' : 'Choose cover';
+    clear.hidden = !it.cover;
+  };
+  pick.addEventListener('click', () => file.click());
+  file.addEventListener('change', async () => {
+    const chosen = file.files && file.files[0];
+    file.value = '';
+    const it = _itemAt(secIdx, subIdx, itemIdx);
+    if (!chosen || !it) return;
+    pick.disabled = clear.disabled = true; say('Saving the cover…');
+    const saved = await _wsxSaveCover(chosen, it.cover);
+    pick.disabled = clear.disabled = false;
+    if (saved.error) { say(saved.error, true); return; }
+    it.cover = saved.path; persist(); say('Cover saved.'); draw();
+  });
+  clear.addEventListener('click', () => {
+    const it = _itemAt(secIdx, subIdx, itemIdx);
+    if (!it || !it.cover) return;
+    _wsxDropCover(it.cover); delete it.cover; persist(); say('Back to the automatic thumbnail.'); draw();
+  });
+  wrap.appendChild(pick); wrap.appendChild(clear); wrap.appendChild(msg); wrap.appendChild(file);
+  if (!window.sb) { pick.disabled = true; pick.title = 'Covers need a connection to the hub'; }
+  draw();
+  return wrap;
+}
+function _wsxThumb(info, doc, cover) {
   const box = document.createElement('div'); box.className = 'wsx-thumb' + (doc ? ' wsx-thumb--doc' : '');
   box.innerHTML = doc
     ? '<span class="wsx-thumb-doc" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 12h6M9 16h5"/></svg></span>'
     : '<span class="wsx-thumb-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>';
-  const setImg = src => {
+  const setImg = (src, otherwise) => {
     if (!src) return;
     const img = document.createElement('img'); img.alt = ''; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer';
-    img.addEventListener('error', () => img.remove()); img.src = src; box.insertBefore(img, box.firstChild);
+    img.addEventListener('error', () => { img.remove(); if (otherwise) otherwise(); }); img.src = src; box.insertBefore(img, box.firstChild);
   };
-  if (info.thumb) setImg(info.thumb);
-  else if (info.oembed) {
-    if (_wsxVimeoThumbs[info.id]) setImg(_wsxVimeoThumbs[info.id]);
-    else fetch(info.oembed).then(r => r.ok ? r.json() : null).then(j => { const th = j && j.thumbnail_url; if (th) { _wsxVimeoThumbs[info.id] = th; setImg(th); } }).catch(() => {});
-  }
+  const own = () => {
+    if (info.thumb) setImg(info.thumb);
+    else if (info.oembed) {
+      if (_wsxVimeoThumbs[info.id]) setImg(_wsxVimeoThumbs[info.id]);
+      else fetch(info.oembed).then(r => r.ok ? r.json() : null).then(j => { const th = j && j.thumbnail_url; if (th) { _wsxVimeoThumbs[info.id] = th; setImg(th); } }).catch(() => {});
+    }
+  };
+  /* a chosen cover wins; the provider's thumbnail is asked for only when there is none or it will not load */
+  if (cover) _wsxCoverLink(cover).then(src => { if (src) setImg(src, own); else own(); });
+  else own();
   return box;
 }
 function _wsxVideoState(item, K) { if (!(K && K.caseStudy) && _isUpdating(item)) return 'updating';   /* case studies have no status, so an old one never locks them */ return item.url ? 'normal' : 'unavailable'; }
@@ -4460,7 +4560,7 @@ function _wsxVideoRow(item, K) {
     tile.className = 'wsx-thumb wsx-brand wsx-brand--' + brand.key; tile.title = brand.name;
     tile.innerHTML = '<span>' + _esc(brand.code) + '</span>';
     row.appendChild(tile);
-  } else row.appendChild(_wsxThumb(info, K.doc));
+  } else row.appendChild(_wsxThumb(info, K.doc, K.cover ? item.cover : ''));
   const main = document.createElement('div'); main.className = 'wsx-main';
   let titleEl;
   if (state === 'normal') {
@@ -4552,6 +4652,7 @@ function _wsxEditVideoRow(secIdx, subIdx, itemIdx, item, isNew, K) {
     row.appendChild(mail);
   }
   _wireEditCardFields(row, secIdx, subIdx, itemIdx);   /* autosave: input → item[field] → persist() */
+  if (K.cover) row.appendChild(_wsxCoverField(secIdx, subIdx, itemIdx, K));
   const inp = row.querySelector('input[type="url"]');
   const check = () => {
     const v = inp.value.trim();
