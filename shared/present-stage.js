@@ -96,8 +96,9 @@
       '.ps-hint{margin-top:10px;font-size:11.5px;color:rgba(255,255,255,.68)}',
       '.ps-chip{position:fixed;z-index:99989;left:50%;top:14px;transform:translateX(-50%);background:#00a0b4;color:#fff;font:700 13px Montserrat,Arial,sans-serif;border-radius:999px;padding:7px 16px;box-shadow:0 8px 24px rgba(0,0,0,.35);display:flex;gap:12px;align-items:center}',
       '.ps-chip button{font:600 12px Montserrat,Arial,sans-serif;background:rgba(255,255,255,.2);color:#fff;border:0;border-radius:999px;padding:4px 10px;cursor:pointer}',
-      '.ps-tm{left:50%;bottom:74px;transform:translateX(-50%);width:min(720px,90vw);padding:14px 18px}.ps-tm input[type=range]{width:100%;accent-color:#00a0b4}',
-      '.ps-tm .row{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;color:rgba(255,255,255,.68)}.ps-tm .row b{font-size:26px;color:#fff}',
+      /* Time machine: one slim row at the top, where Guess first's question stands, so it never lies over a tall chart's year labels; below the chip while one shows */
+      '.ps-tm{left:50%;top:14px;transform:translateX(-50%);width:min(720px,90vw);padding:8px 16px;border-radius:14px;display:flex;align-items:center;gap:12px;font-size:12px;color:rgba(255,255,255,.68)}.ps-tm.below{top:58px}',
+      '.ps-tm input[type=range]{flex:1;min-width:0;accent-color:#00a0b4}.ps-tm .at{white-space:nowrap}.ps-tm .at b{font-size:15px;color:#fff;font-variant-numeric:tabular-nums}',
       '.ps-proof{position:absolute;left:6px;top:6px;z-index:5;background:#171b24;color:#fff;font:600 11.5px Montserrat,Arial,sans-serif;border:1px solid #00a0b4;border-radius:999px;padding:5px 11px;pointer-events:none;white-space:nowrap}',
       '.ps-proof i{display:inline-block;width:7px;height:7px;border-radius:50%;background:#71b357;margin-right:7px}.ps-proof.fixed i{background:#ffa91f}',
       '.ps-curtain{position:absolute;z-index:3;border-radius:6px;cursor:crosshair;background:rgba(140,150,160,.12);-webkit-backdrop-filter:blur(40px);backdrop-filter:blur(40px);clip-path:inset(0 0 0 0);transition:clip-path 1.8s cubic-bezier(.3,.7,.3,1)}',
@@ -468,9 +469,10 @@
   function showChip(label, action, fn) {
     dropChip(); chipEl = el('div', 'ps-chip ps-ui', '<span>' + esc(label) + '</span>');
     if (action) { var b = el('button', '', esc(action)); b.type = 'button'; b.addEventListener('click', fn); chipEl.appendChild(b); }
-    document.body.appendChild(chipEl);
+    document.body.appendChild(chipEl); placeTm();
   }
-  function dropChip() { if (chipEl) { chipEl.remove(); chipEl = null; } }
+  function dropChip() { if (chipEl) { chipEl.remove(); chipEl = null; } placeTm(); }
+  function placeTm() { if (tm) tm.el.classList.toggle('below', !!chipEl); }   /* the bar and the chip share the top: the bar goes under */
 
   /* ───────────── charts on the slide (ECharts instances) ───────────── */
   function instances() {
@@ -504,8 +506,8 @@
     if (!items.length || hi <= lo) { api.toast('No dated chart on this slide to wind back.'); return; }
     hi = Math.min(hi, new Date().getFullYear());
     tm = { items: items, lo: lo, hi: hi, el: el('div', 'ps-card ps-tm ps-ui') };
-    tm.el.innerHTML = '<div class="row"><span>' + lo + '</span><span>As at <b>' + hi + '</b></span><span>' + hi + '</span></div><input type="range" min="' + lo + '" max="' + hi + '" step="1" value="' + hi + '">';
-    document.body.appendChild(tm.el);
+    tm.el.innerHTML = '<span>' + lo + '</span><input type="range" min="' + lo + '" max="' + hi + '" step="1" value="' + hi + '"><span>' + hi + '</span><span class="at">As at <b>' + hi + '</b></span>';
+    document.body.appendChild(tm.el); placeTm();
     var rg = $('input', tm.el), lab = $('b', tm.el);
     rg.addEventListener('input', function () { lab.textContent = rg.value; applyTm(+rg.value); });
     rg.addEventListener('change', function () { if (record && +rg.value < tm.hi && record.years.indexOf(+rg.value) < 0) record.years.push(+rg.value); });
