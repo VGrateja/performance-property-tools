@@ -732,6 +732,11 @@ let state = {
   loading: true,
   error: null,
   lastUpdated: null,
+  scope: "markets",     // "markets" (the 36) | "sua" (the top 100 Significant Urban Areas, their own score)
+  sua: undefined,       // the stored sua_demand row: undefined until asked for, null when it has not been built
+  suaError: null,
+  suaSortField: "score",
+  suaSortDir: "desc",
 };
 
 function setState(p) {
@@ -1125,8 +1130,8 @@ function pill(label, active, onClick) {
   }, label);
 }
 
-function sortHeader(label, field, align) {
-  const { sortField: sF, sortDir: sD } = state;
+function sortHeader(label, field, align, fieldKey = "sortField", dirKey = "sortDir") {
+  const sF = state[fieldKey], sD = state[dirKey];
   const active = sF === field;
   return h("th", {
     style: {
@@ -1140,8 +1145,8 @@ function sortHeader(label, field, align) {
       position:"sticky", top:"0", background:"var(--ds-surface-2)", zIndex:"2"
     },
     onClick: () => {
-      if (state.sortField === field) setState({ sortDir: state.sortDir === "asc" ? "desc" : "asc" });
-      else setState({ sortField: field, sortDir: "desc" });
+      if (sF === field) setState({ [dirKey]: sD === "asc" ? "desc" : "asc" });
+      else setState({ [fieldKey]: field, [dirKey]: "desc" });
     }
   }, label + (active ? (sD === "asc" ? "  ↑" : "  ↓") : ""));
 }
@@ -1851,6 +1856,7 @@ function render() {
   root.innerHTML = "";
   const { tab, loading, error, houseData, unitData, view, sf, tf, search, selected } = state;
   const markets = tab === "Houses" ? houseData : unitData;
+  const sua = state.scope === "sua";
   const ac   = tab === "Houses" ? "var(--ds-houses)"     : "var(--ds-units)";
   const ac2  = tab === "Houses" ? "var(--ds-houses-2)"   : "var(--ds-units-2)";
   const acBg = tab === "Houses" ? "var(--ds-houses-bg)"  : "var(--ds-units-bg)";
@@ -1895,7 +1901,7 @@ function render() {
       h("div", { style:{ display:"flex", justifyContent:"space-between", alignItems:"center", flexWrap:"wrap", gap:"16px" } },
         // stats + controls (left side)
         h("div", { style:{ display:"flex", flexDirection:"column", gap:"10px" } },
-          markets ? h("div", { style:{ display:"flex", gap:"10px", flexWrap:"wrap" } },
+          markets && !sua ? h("div", { style:{ display:"flex", gap:"10px", flexWrap:"wrap" } },
             ...[
               { label:"Avg Score", value: avgDS,              sub:"demand" },
               { label:"Markets",   value: String(markets.length), sub:"tracked" },
@@ -1947,7 +1953,7 @@ function render() {
                    back on the capture. The last switch on this screen was
                    remembered in localStorage and browsers around the company
                    ended up on a setting nobody had chosen. Once was enough. */
-                h("span", {
+                sua ? null : h("span", {
                   id:"ds-shown-month-chip",
                   title: state.shown
                     ? ("Showing the " + state.shown.label + " capture"
@@ -1993,12 +1999,12 @@ function render() {
                     border:`1px solid ${ac}33`, padding:"6px 14px", borderRadius:"8px",
                     cursor:"pointer", fontWeight:"700", letterSpacing:"0.06em", textTransform:"uppercase"
                   },
-                  onClick: () => loadData()
+                  onClick: () => { if (sua) loadSua(); loadData(); }
                 },
                   h("i", { "data-lucide":"refresh-cw",
                     style:{ width:"12px", height:"12px", animation: loading ? "ds-spin 1s linear infinite" : "none" } }),
                   loading ? "Syncing" : "Refresh"),
-                ((typeof isAdmin === "function" && isAdmin())
+                (!sua && (typeof isAdmin === "function" && isAdmin())
                   ? h("button", {
                       id:"ds-push-btn",
                       className:"ds-icon-btn",
@@ -2039,7 +2045,10 @@ function render() {
               : "3px solid transparent"
           },
           onClick: () => setState({ tab: t.key, selected: null })
-        }, icon(t.iconName, 14), t.key))
+        }, icon(t.iconName, 14), t.key)),
+        h("div", { style:{ display:"flex", gap:"3px", alignItems:"center", marginLeft:"auto" } },
+          pill("Our 36 markets", !sua, () => setState({ scope: "markets" })),
+          pill("Top 100 SUAs", sua, () => { setState({ scope: "sua", selected: null }); if (!state.sua) loadSua(); }))
       )
     )
   ));
@@ -2051,7 +2060,7 @@ function render() {
   body.appendChild(h("div", { className: "print-header" },
     h("div", {},
       h("h1", {}, `Demand Score — ${tab}`),
-      h("div", { className:"meta" }, `36 Markets · ${state.lastUpdated ? state.lastUpdated.toLocaleString() : ""}`))));
+      h("div", { className:"meta" }, `${sua ? "Top 100 SUAs" : "36 Markets"} · ${state.lastUpdated ? state.lastUpdated.toLocaleString() : ""}`))));
 
   if (error) {
     body.appendChild(h("div", {
@@ -2094,7 +2103,8 @@ function render() {
   // is in flight (loading=true). The sync overlay sits on top of
   // the existing dashboard so the user sees their data + a "Syncing"
   // indicator instead of a blank screen.
-  if (markets) {
+  if (sua) body.appendChild(suaView(tab));
+  if (markets && !sua) {
     /* ---------- TOP 5 ---------- */
     const topGrid = h("div", {
       className: "top-grid",
@@ -2432,10 +2442,88 @@ function render() {
   // overlays
   const dp = detailPanel();      if (dp) root.appendChild(dp);
   const cm = compareModal();     if (cm) root.appendChild(cm);
-  const ct = compareTray();      if (ct) root.appendChild(ct);
+  const ct = sua ? null : compareTray();   if (ct) root.appendChild(ct);
 
   // activate lucide icons
   if (window.lucide) window.lucide.createIcons();
+}
+
+/* ============================================================================
+   TOP 100 SUAs — a second view with its own score, houses only. Read from
+   forge_cotality id sua_demand (scripts/build-sua-demand.mjs: the same engine on
+   Cotality listings and Cotality's current vacancy reading). Nothing here feeds the
+   36 markets, their captures or Runway v Demand.
+   ============================================================================ */
+async function loadSua() {
+  let sua = null, suaError = null;
+  try {
+    for (let i = 0; i < 50 && !window.sb; i++) await new Promise(r => setTimeout(r, 100));
+    const { data, error } = await window.sb.from("forge_cotality").select("data").eq("id", "sua_demand").maybeSingle();
+    if (error) throw new Error(error.message);
+    sua = (data && data.data) || null;
+  } catch (e) { suaError = e.message || String(e); }
+  setState({ sua, suaError });
+}
+
+function suaView(tab) {
+  const note = (...c) => h("div", { style:{ fontSize:"12px", color:"var(--ds-fg-muted)", marginTop:"6px" } }, ...c);
+  const box = h("div", { style:{ margin:"20px 0" } },
+    h("div", { style:{ fontSize:"13px", color:"var(--ds-fg-3)" } },
+      "SUA score: Cotality listings and Cotality's current vacancy reading, houses. Not comparable with the 36 markets' score, which uses realestate.com.au listings and our vacancy projection."));
+  const d = state.sua;
+  if (tab === "Units") { box.appendChild(note("Units are not scored for SUAs yet.")); return box; }
+  if (state.suaError) { box.appendChild(note("The SUA scores could not be loaded: " + state.suaError)); return box; }
+  if (d === undefined) { box.appendChild(note("Loading the SUA scores…")); return box; }
+  if (!d || !Array.isArray(d.suas)) { box.appendChild(note("The SUA score has not been built yet.")); return box; }
+
+  const monthName = m => _MONS[+m.slice(5, 7) - 1] + " " + m.slice(0, 4);
+  box.appendChild(note("Data month: " + monthName(d.month) + ". Rent growth is over the 36 months to then. SUAs are the ABS Significant Urban Areas. Vacancy, days on market and rent growth come from the councils each SUA covers, weighted by its houses in each; the capitals use Cotality's capital city figures."));
+  box.appendChild(note("Graded against " + d.bench.h.toFixed(2) + " listings per 1,000 people: " + d.bench.basis + "."));
+  if (d.suas.some(s => s.shared.length)) box.appendChild(note(h("b", {}, "Shared"), ": its main council is also another SUA's, so their vacancy, days on market and rent growth are partly or wholly the same reading."));
+  if (d.suas.some(s => s.thin && s.thin.length)) box.appendChild(note(h("b", {}, "Thin"), ": an input rests on little data (" + d.thinRule + "). Read the score with care."));
+
+  const scored = d.suas.filter(s => !s.why);
+  const rank = s => 1 + scored.filter(x => x.score > s.score).length;   // equal scores share a rank
+  const f = state.suaSortField, dir = state.suaSortDir === "asc" ? 1 : -1;
+  const rows = d.suas.slice().sort((a, b) => {
+    if (a[f] == null || b[f] == null) return (a[f] == null) - (b[f] == null);   // no figure: always last
+    return dir * (typeof a[f] === "string" ? a[f].localeCompare(b[f]) : a[f] - b[f]) || b.pop - a.pop;
+  });
+  const tr = h("tr", {});
+  [
+    ["Rank",               "score"],
+    ["SUA",                "name"],
+    ["State",              "st"],
+    ["Type",               "type"],
+    ["Demand Score",       "score",    "right"],
+    ["Listings per 1,000", "l1k",      "right"],
+    ["Vacancy",            "vr",       "right"],
+    ["Days on market",     "dom",      "right"],
+    ["Rent growth (36m)",  "rg",       "right"],
+    ["Population",         "pop",      "right"],
+  ].forEach(([l, k, a]) => tr.appendChild(sortHeader(l, k, a, "suaSortField", "suaSortDir")));
+  const mark = (label, title) => h("span", { title, style:{ marginLeft:"6px", fontSize:"9px", fontWeight:"700", letterSpacing:"0.06em",
+    textTransform:"uppercase", padding:"2px 5px", borderRadius:"4px", color:"var(--ds-fg-muted)", border:"1px solid var(--ds-surface-4)", whiteSpace:"nowrap" } }, label);
+  const numCell = (v, style) => h("td", { style: Object.assign({ padding:"9px 12px", textAlign:"right", fontVariantNumeric:"tabular-nums", color:"var(--ds-fg-3)" }, style) }, v);
+  const fix = (v, n, suffix = "") => v == null ? "—" : v.toFixed(n) + suffix;
+  const tbody = h("tbody", {});
+  rows.forEach((s, i) => tbody.appendChild(h("tr", { className:"row-hover", style:{ background: i % 2 === 0 ? "var(--ds-surface-2)" : "var(--ds-surface-1)" } },
+    h("td", { style:{ padding:"9px 12px", color:"var(--ds-fg-muted)", fontVariantNumeric:"tabular-nums" } }, s.why ? "—" : rank(s)),
+    h("td", { style:{ padding:"9px 12px", fontWeight:"700", color:"var(--ds-fg-2)" } }, s.name,
+      s.shared.length ? mark("Shared", "Same main council as " + s.shared.join(", ")) : null,
+      s.thin && s.thin.length ? mark("Thin", "Little data on: " + s.thin.join(", ")) : null,
+      s.why ? h("div", { style:{ fontSize:"11px", fontWeight:"500", color:"var(--ds-fg-muted)" } }, "Not scored: " + s.why) : null),
+    h("td", { style:{ padding:"9px 12px", color:"var(--ds-houses)", fontWeight:"700", fontSize:"11px", letterSpacing:"0.04em" } }, s.st),
+    h("td", { style:{ padding:"9px 12px", color:"var(--ds-fg-3)", whiteSpace:"nowrap" } },
+      s.type ? h("span", { style:{ display:"inline-block", width:"8px", height:"8px", borderRadius:"50%", marginRight:"8px", verticalAlign:"middle",
+        background: s.type === "workforce" ? "#e57373" : "#000080" } }) : null,
+      s.type ? s.type[0].toUpperCase() + s.type.slice(1) : "—"),
+    numCell(fix(s.score, 1), { fontWeight:"700", color:"var(--ds-fg-1)" }),
+    numCell(fix(s.l1k, 2)), numCell(fix(s.vr, 2, "%")), numCell(fix(s.dom, 0)), numCell(fix(s.rg, 1, "%")),
+    numCell(s.pop.toLocaleString()))));
+  box.appendChild(h("div", { style:{ marginTop:"14px", overflowX:"auto", borderRadius:"12px", border:"1px solid var(--ds-surface-3)" } },
+    h("table", { style:{ width:"100%", fontSize:"13px" } }, h("thead", {}, tr), tbody)));
+  return box;
 }
 
 /* ============================================================================

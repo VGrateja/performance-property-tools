@@ -9,6 +9,7 @@ Source of truth in the hub repo:
 | The dashboard, the scoring engine (`PP_DEMAND_ENGINE`) and the compare view | `tools/demand-score.html` |
 | The Cotality rent/vacancy upload in Data Forge | `tools/data-forge.html` (`parseRvCsv`, `saveRentVacancy`, `appendRvHistory`) |
 | The monthly Cotality series, first built from the exports | `scripts/build-cotality-rvd-history.mjs` → `forge_cotality` id `cot_rentvacancy_history` |
+| The top 100 SUA scores (second view) | `scripts/build-sua-demand.mjs` → `forge_cotality` id `sua_demand`; suburb names per SUA in `scripts/data/sua-suburbs-2021.json` |
 
 ## Units use unit vacancy (fixed 2026-10-13)
 
@@ -120,6 +121,56 @@ gap is now gone.
 | `forge_demand_snapshots` (button captures, `rvdcot-` pushes) | Median `ds` (kept on purpose) | Stored on the old method; shown here re-graded | Store fixed or add `dsA`; switches every reader above at once |
 | `scripts/build-demand-score.mjs`, `build-runway.mjs`, `tools/online-reports.html`, `ir-builder.html`, `vr-projection.html`, `median-prices.html` | No demand score computed or shown (IR Builder's "demand" is Suburb Scoring's) | No | — |
 
+## Second view: Top 100 SUAs (2027-01-02)
+
+A switch beside the Houses / Units tabs: **Our 36 markets** (the default, unchanged) and **Top 100 SUAs**. The second view
+is one sortable table of the 100 most populous ABS Significant Urban Areas, houses only, with its own score. The row is read
+only when the switch is used. The 36 markets' scores, captures, push and Runway v Demand do not read it.
+
+**Decisions taken.** A second view, not a replacement. The existing top 100 list (8 capitals and 92 others, from
+`cl_region_history`). Cotality listings, not realestate.com.au. Cotality's current vacancy reading, not our one-year
+projection. Houses first. History starts with the first month stored. Runway v Demand stays on the 36. SUAs that share
+council data are marked, not hidden.
+
+**Method.** The formula and the benchmark row (vacancy 3, days on market 45, rent growth 10%) are `PP_DEMAND_ENGINE`, which
+the builder loads from the page. What differs from the 36:
+
+| Input | 36 markets | SUAs |
+|---|---|---|
+| Listings | realestate.com.au count | Cotality `listings1` (on the market in the month) summed over the suburbs in the SUA. `listings12` counts every listing of the past year, so it is not used |
+| Vacancy | Cotality reading put through the VR projection | Cotality reading as published |
+| Days on market, rent | the market's own council or capital row | the SUA's councils, averaged |
+| Rent growth, 36 months | the rent and vacancy drop, 3-month median | `forge_cl_suburbs` `rent`, 12-month median, the month and 36 months before |
+| Population | `rdp_raw_series` | the SUA's ABS population in `cl_region_history` |
+
+- **Council weights.** Vacancy, days on market and rent are published by council, so an SUA takes the average of its councils,
+  weighted by the share of its houses (`props`) in each, found from its suburbs' `lga`. The 8 capitals take Cotality's
+  capital city rows for these three. Their listings are still the suburbs' sum, because Cotality's capital city is wider than
+  the SUA and the population is the SUA's.
+- **Suburb to SUA.** The rule of `build-cl-region-history.mjs` (the SUA that holds most of the suburb's people), written out
+  once as names in `sua-suburbs-2021.json`.
+- **Unscored.** An SUA gets a reason instead of a score when an input is missing, or when councils with all three readings
+  hold under 80% of its houses. Nothing is filled.
+- **Marks.** *Shared*: same main council as another SUA. *Thin*: under 50 house sales in 12 months or under 50 houses for sale
+  in the SUA, or under 200 house rental listings in 12 months in its councils.
+- **Benchmark.** Stored in the row (`bench`), and the page states it. Default: the 36 houses markets' fixed benchmark. That
+  constant was calibrated on realestate.com.au counts, which run higher than Cotality's for the same area, so SUA scores sit
+  somewhat high against the 36. `--bench sua-median` uses the SUAs' own median instead and keeps the first month's value as the
+  constant. The choice moves the level of every score, not the order.
+
+**The row.** `{ month, built, property, bench: { kind, h, basis }, thinRule, note, suas: [{ key, name, st, type, pop, listings,
+councils: [[name, %]], cover, l1k, vr, dom, rg, score, thin, shared, why }], months: { 'YYYY-MM': { bench, suas: { key: [score,
+listings, pop, vr, dom, rg] } } } }`. Inputs are rounded before scoring, so the stored row re-scores to the same number. Each
+build adds its month to `months`. No migration: the page already reads other `forge_cotality` rows.
+
+**Each month**, after the Cotality drop and the rent and vacancy drop: `node scripts/build-sua-demand.mjs` (dry run, coverage
+only), then the same with `--write` and `HUB_WRITE=1`. The vacancy readings can come from the two CustomMT files
+(`--vacancy-lga`, `--vacancy-capitals`) or, without them, from `lga_vacancy_history` and `cot_rentvacancy_history`, which the
+Data Forge upload already fills for every council.
+
+**Not built.** Units, months before the first one stored, a month picker, runway and its ceilings (so no tier, quadrant, map,
+compare or captures for SUAs), and the OS copy. To port: the table, the row and the builder; nothing in `shared/` changed.
+
 ## Changelog
 
 - 2026-10-13: units scored on unit vacancy. The Forge upload keeps `vacUnit` and extends the monthly series; July
@@ -135,3 +186,6 @@ gap is now gone.
   contributors", darkened by `.ds-map-tiles` (invert + hue-rotate) so the white market labels stay readable in both
   themes. pp-os: OS has no Demand Score map and no CARTO tiles (grep), so nothing to port. Check:
   `scratch/_ds-map-probe.mjs` (24/24 OpenStreetMap tiles load, darkened, 72 market marks, both themes).
+- 2027-01-02: second view, Top 100 SUAs, houses only, with its own score (section above). New builder
+  `scripts/build-sua-demand.mjs` and names file `scripts/data/sua-suburbs-2021.json`. The 36-market view is unchanged. The
+  view says "not built yet" until the `sua_demand` row is stored.
